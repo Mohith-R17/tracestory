@@ -7,6 +7,7 @@ export default function TraceDetail({ traceId, onClose }) {
   const [traceData, setTraceData] = useState(null);
   const [summary, setSummary] = useState(null);
   const [incidentData, setIncidentData] = useState(null);
+  const [incidentError, setIncidentError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [loadingIncident, setLoadingIncident] = useState(true);
@@ -18,6 +19,7 @@ export default function TraceDetail({ traceId, onClose }) {
     setLoadingIncident(true);
     setSummary(null);
     setIncidentData(null);
+    setIncidentError(null);
 
     axios.get(`${API}/traces/${traceId}`)
       .then(res => setTraceData(res.data))
@@ -42,14 +44,20 @@ export default function TraceDetail({ traceId, onClose }) {
 
     axios.get(`${API}/incidents/${traceId}`)
       .then(res => {
-        if (res.data && res.data.incident) {
+        if (res.data && res.data.error && !res.data.performance_insight && !res.data.incident) {
+          setIncidentError(res.data.error);
+          setIncidentData(null);
+        } else if (res.data) {
           setIncidentData(res.data);
+          setIncidentError(null);
         } else {
           setIncidentData(null);
+          setIncidentError(null);
         }
       })
       .catch(err => {
         console.error("Error fetching incident:", err);
+        setIncidentError("RCA analysis unavailable due to a network or server error.");
         setIncidentData(null);
       })
       .finally(() => setLoadingIncident(false));
@@ -61,6 +69,24 @@ export default function TraceDetail({ traceId, onClose }) {
   const maxSpanDuration = spans.length > 0 ? Math.max(...spans.map(s => s.duration_ms)) : 1;
   const totalDuration = spans.reduce((sum, s) => sum + s.duration_ms, 0);
   const hasError = spans.some(s => s.status === 'ERROR');
+
+  const slowestSpan = spans.length > 0
+    ? spans.reduce((prev, curr) => (curr.duration_ms > prev.duration_ms ? curr : prev), spans[0])
+    : null;
+  const dominantPct = slowestSpan && totalDuration > 0
+    ? parseFloat(((slowestSpan.duration_ms / totalDuration) * 100).toFixed(1))
+    : 0;
+
+  const fallbackInsight = slowestSpan ? {
+    service_name: slowestSpan.service_name,
+    operation_name: slowestSpan.operation_name,
+    duration_ms: slowestSpan.duration_ms,
+    status: slowestSpan.status,
+    latency_percentage: dominantPct,
+    explanation: `'${slowestSpan.operation_name}' in '${slowestSpan.service_name}' contributed the most latency, accounting for approximately ${dominantPct}% of the total trace duration. However, the trace did not meet the configured incident detection thresholds.`
+  } : null;
+
+  const activeInsight = incidentData?.performance_insight || fallbackInsight;
 
   return (
     <>
@@ -149,8 +175,41 @@ export default function TraceDetail({ traceId, onClose }) {
                 </div>
               </div>
 
-              {/* Incident Detected Card */}
-              {!loadingIncident && incidentData && incidentData.incident && (
+              {/* Incident / RCA / Performance Analysis Section */}
+              {loadingIncident ? (
+                <div style={{
+                  background: '#121212',
+                  border: '1px solid #242424',
+                  borderRadius: '8px',
+                  padding: '16px 20px',
+                  marginBottom: '28px',
+                  color: '#6b7280',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <Clock size={14} color="#3b82f6" />
+                  <span>Loading RCA analysis...</span>
+                </div>
+              ) : incidentError ? (
+                <div style={{
+                  background: 'rgba(239, 68, 68, 0.04)',
+                  border: '1px solid rgba(239, 68, 68, 0.25)',
+                  borderRadius: '8px',
+                  padding: '16px 20px',
+                  marginBottom: '28px',
+                  color: '#ef4444',
+                  fontSize: '13px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px'
+                }}>
+                  <AlertCircle size={15} />
+                  <span>RCA analysis unavailable: {incidentError}</span>
+                </div>
+              ) : incidentData && incidentData.incident ? (
+                /* State: Incident Detected */
                 <div style={{
                   background: 'rgba(239, 68, 68, 0.02)',
                   border: `1px solid ${
@@ -185,10 +244,10 @@ export default function TraceDetail({ traceId, onClose }) {
                     <div>
                       <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>Likely Root Cause</div>
                       <div style={{ color: '#f5f5f5', fontSize: '13px', fontWeight: '600' }}>
-                        {incidentData.root_cause.service_name}
+                        {incidentData.root_cause?.service_name}
                       </div>
                       <div style={{ color: '#9ca3af', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace' }}>
-                        {incidentData.root_cause.operation_name}
+                        {incidentData.root_cause?.operation_name}
                       </div>
                     </div>
                     <div>
@@ -199,36 +258,38 @@ export default function TraceDetail({ traceId, onClose }) {
                     </div>
                   </div>
 
-                  <div style={{
-                    background: '#0e0e0e',
-                    border: '1px solid #242424',
-                    borderRadius: '6px',
-                    padding: '12px 16px',
-                    marginBottom: '16px'
-                  }}>
-                    <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Evidence</div>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                        <span style={{ color: '#9ca3af' }}>STATUS</span>
-                        <span style={{ 
-                          color: incidentData.evidence.status === 'ERROR' ? '#ef4444' : '#22c55e',
-                          fontWeight: '700'
-                        }}>{incidentData.evidence.status}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                        <span style={{ color: '#9ca3af' }}>DURATION</span>
-                        <span style={{ color: '#f5f5f5', fontFamily: '"JetBrains Mono", monospace' }}>
-                          {incidentData.evidence.duration_ms.toFixed(1)} ms
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
-                        <span style={{ color: '#9ca3af' }}>LATENCY</span>
-                        <span style={{ color: '#f5f5f5', fontWeight: '600' }}>
-                          {incidentData.evidence.latency_percentage}% of trace
-                        </span>
+                  {incidentData.evidence && (
+                    <div style={{
+                      background: '#0e0e0e',
+                      border: '1px solid #242424',
+                      borderRadius: '6px',
+                      padding: '12px 16px',
+                      marginBottom: '16px'
+                    }}>
+                      <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Evidence</div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                          <span style={{ color: '#9ca3af' }}>STATUS</span>
+                          <span style={{ 
+                            color: incidentData.evidence.status === 'ERROR' ? '#ef4444' : '#22c55e',
+                            fontWeight: '700'
+                          }}>{incidentData.evidence.status}</span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                          <span style={{ color: '#9ca3af' }}>DURATION</span>
+                          <span style={{ color: '#f5f5f5', fontFamily: '"JetBrains Mono", monospace' }}>
+                            {typeof incidentData.evidence.duration_ms === 'number' ? incidentData.evidence.duration_ms.toFixed(1) : incidentData.evidence.duration_ms} ms
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                          <span style={{ color: '#9ca3af' }}>LATENCY</span>
+                          <span style={{ color: '#f5f5f5', fontWeight: '600' }}>
+                            {incidentData.evidence.latency_percentage}% of trace
+                          </span>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  )}
 
                   {incidentData.explanation && (
                     <div>
@@ -248,7 +309,109 @@ export default function TraceDetail({ traceId, onClose }) {
                     </div>
                   )}
                 </div>
-              )}
+              ) : (incidentData ? !incidentData.incident : (!hasError && activeInsight)) ? (
+                /* State: No Incident Detected (Healthy Trace / Performance Insight) */
+                <div style={{
+                  background: 'rgba(34, 197, 94, 0.02)',
+                  border: '1px solid rgba(34, 197, 94, 0.25)',
+                  borderRadius: '8px',
+                  padding: '16px 20px',
+                  marginBottom: '28px'
+                }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #242424', paddingBottom: '10px' }}>
+                    <div style={{
+                      color: '#22c55e',
+                      fontSize: '11px',
+                      fontWeight: '800',
+                      textTransform: 'uppercase',
+                      letterSpacing: '1px',
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px'
+                    }}>
+                      <CheckCircle2 size={14} />
+                      NO INCIDENT DETECTED
+                    </div>
+                    <span style={{ fontSize: '13px', fontWeight: '600', color: '#9ca3af' }}>
+                      Trace Healthy / Within Normal Thresholds
+                    </span>
+                  </div>
+
+                  {activeInsight ? (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '16px' }}>
+                        <div>
+                          <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>Dominant Latency Contributor</div>
+                          <div style={{ color: '#f5f5f5', fontSize: '13px', fontWeight: '600' }}>
+                            {activeInsight.service_name}
+                          </div>
+                          <div style={{ color: '#9ca3af', fontSize: '12px', fontFamily: '"JetBrains Mono", monospace' }}>
+                            {activeInsight.operation_name}
+                          </div>
+                        </div>
+                        <div>
+                          <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '4px' }}>Analysis</div>
+                          <div style={{ color: '#cbd5e1', fontSize: '13px', lineHeight: '1.4' }}>
+                            Identified as the highest latency contributor during normal trace execution. No anomalous error or latency thresholds were breached.
+                          </div>
+                        </div>
+                      </div>
+
+                      <div style={{
+                        background: '#0e0e0e',
+                        border: '1px solid #242424',
+                        borderRadius: '6px',
+                        padding: '12px 16px',
+                        marginBottom: '16px'
+                      }}>
+                        <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '8px' }}>Performance Metrics</div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                            <span style={{ color: '#9ca3af' }}>STATUS</span>
+                            <span style={{ 
+                              color: activeInsight.status === 'ERROR' ? '#ef4444' : '#22c55e',
+                              fontWeight: '700'
+                            }}>{activeInsight.status}</span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                            <span style={{ color: '#9ca3af' }}>DURATION</span>
+                            <span style={{ color: '#f5f5f5', fontFamily: '"JetBrains Mono", monospace' }}>
+                              {typeof activeInsight.duration_ms === 'number' ? activeInsight.duration_ms.toFixed(1) : activeInsight.duration_ms} ms
+                            </span>
+                          </div>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
+                            <span style={{ color: '#9ca3af' }}>LATENCY CONTRIBUTION</span>
+                            <span style={{ color: '#f5f5f5', fontWeight: '600' }}>
+                              {activeInsight.latency_percentage}% of trace
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      {activeInsight.explanation && (
+                        <div>
+                          <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>Performance Insight</div>
+                          <div style={{
+                            background: '#0e0e0e',
+                            border: '1px solid #242424',
+                            borderRadius: '6px',
+                            padding: '12px 14px',
+                            fontSize: '13px',
+                            lineHeight: '1.5',
+                            color: '#cbd5e1'
+                          }}>
+                            {activeInsight.explanation}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ color: '#9ca3af', fontSize: '13px' }}>
+                      All spans completed normally within baseline latency bounds.
+                    </div>
+                  )}
+                </div>
+              ) : null}
 
               {/* AI Explanation Summary */}
               <div style={{ marginBottom: '32px' }}>

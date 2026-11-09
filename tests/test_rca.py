@@ -1,5 +1,11 @@
 import pytest
-from backend.services.rca import detect_incident, calculate_rca, calculate_severity, generate_rca_explanation
+from backend.services.rca import (
+    detect_incident,
+    calculate_rca,
+    calculate_severity,
+    generate_rca_explanation,
+    generate_performance_insight
+)
 import os
 
 def test_error_incident_detection():
@@ -88,3 +94,37 @@ def test_groq_unavailable_fallback():
     finally:
         if old_key is not None:
             os.environ["GROQ_API_KEY"] = old_key
+
+
+def test_performance_insight_healthy_trace():
+    # Screenshot trace: req-banking-713695
+    # Total duration: 290 ms
+    # verify_token: 45ms, transfer_funds: 185ms (63.8%), send_sms: 60ms
+    spans = [
+        {"span_id": "s1", "parent_id": None, "service_name": "auth-service", "operation_name": "verify_token", "duration_ms": 45.0, "status": "OK"},
+        {"span_id": "s2", "parent_id": "s1", "service_name": "ledger-service", "operation_name": "transfer_funds", "duration_ms": 185.0, "status": "OK"},
+        {"span_id": "s3", "parent_id": "s1", "service_name": "notification-service", "operation_name": "send_sms", "duration_ms": 60.0, "status": "OK"},
+    ]
+    total_duration = 290.0
+
+    # 1. Verify it is NOT detected as an incident
+    is_inc, title, reason = detect_incident(spans, total_duration)
+    assert is_inc is False, "Healthy trace with 63.8% dominant span should NOT trigger incident"
+
+    # 2. Verify performance insight is correctly computed
+    insight = generate_performance_insight(spans, total_duration)
+    assert insight is not None
+    assert insight["service_name"] == "ledger-service"
+    assert insight["operation_name"] == "transfer_funds"
+    assert insight["duration_ms"] == 185.0
+    assert insight["latency_percentage"] == 63.8
+    assert insight["status"] == "OK"
+    assert "transfer_funds" in insight["explanation"]
+    assert "ledger-service" in insight["explanation"]
+    assert "63.8%" in insight["explanation"]
+    assert "did not meet the configured incident detection thresholds" in insight["explanation"]
+
+
+def test_performance_insight_empty_spans():
+    assert generate_performance_insight([]) is None
+

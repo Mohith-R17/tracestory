@@ -1,7 +1,10 @@
+import logging
 from sqlalchemy.orm import Session
 from typing import List, Dict, Any, Tuple, Optional
 import os
 from backend.models import Span, TraceSummary, Incident
+
+logger = logging.getLogger(__name__)
 
 def get_attr(obj, attr, default=None):
     if isinstance(obj, dict):
@@ -129,7 +132,7 @@ def calculate_rca(spans: List[Any], total_duration: float) -> Tuple[Optional[Dic
             "operation_name": operation_name,
             "duration_ms": duration_ms,
             "status": status,
-            "latency_percentage": int(pct * 100),
+            "latency_percentage": round(pct * 100, 1),
             "score": score,
             "attributes": attributes
         })
@@ -139,6 +142,41 @@ def calculate_rca(spans: List[Any], total_duration: float) -> Tuple[Optional[Dic
     
     root_cause = scored_spans[0] if scored_spans else None
     return root_cause, scored_spans
+
+def generate_performance_insight(spans: List[Any], total_duration: Optional[float] = None) -> Optional[Dict[str, Any]]:
+    """
+    For traces where no incident was detected, analyzes spans to identify the dominant
+    latency contributor / performance bottleneck candidate and provides a deterministic explanation.
+    """
+    if not spans:
+        return None
+
+    if total_duration is None or total_duration <= 0:
+        total_duration = sum(get_attr(s, "duration_ms", 0.0) or 0.0 for s in spans)
+
+    top_candidate, _ = calculate_rca(spans, total_duration)
+    if not top_candidate:
+        return None
+
+    op = top_candidate["operation_name"]
+    svc = top_candidate["service_name"]
+    pct = top_candidate["latency_percentage"]
+
+    explanation = (
+        f"'{op}' in '{svc}' contributed the most latency, accounting for approximately "
+        f"{pct}% of the total trace duration. "
+        "However, the trace did not meet the configured incident detection thresholds."
+    )
+
+    return {
+        "span_id": top_candidate["span_id"],
+        "service_name": svc,
+        "operation_name": op,
+        "duration_ms": top_candidate["duration_ms"],
+        "status": top_candidate["status"],
+        "latency_percentage": pct,
+        "explanation": explanation
+    }
 
 def generate_rca_explanation(root_cause: Dict[str, Any], total_duration: float, has_error: bool) -> str:
     """
@@ -222,23 +260,27 @@ def evaluate_incident(trace_id: str, spans: List[Any], db: Session) -> Optional[
     explanation = generate_rca_explanation(root_cause, total_duration, has_error)
 
     # 5. Create or retrieve Incident record
-    db_incident = db.query(Incident).filter(Incident.trace_id == trace_id).first()
-    if not db_incident:
-        db_incident = Incident(
-            trace_id=trace_id,
-            severity=severity,
-            title=title,
-            root_cause_span_id=root_cause["span_id"],
-            root_cause_service=root_cause["service_name"],
-            root_cause_operation=root_cause["operation_name"],
-            reason=reason,
-            duration_ms=root_cause["duration_ms"],
-            status=root_cause["status"],
-            latency_percentage=root_cause["latency_percentage"],
-            explanation=explanation
-        )
-        db.add(db_incident)
-        db.commit()
-        db.refresh(db_incident)
-    
-    return db_incident
+    try:
+        db_incident = db.query(Incident).filter(Incident.trace_id == trace_id).first()
+        if not db_incident:
+            db_incident = Incident(
+                trace_id=trace_id,
+                severity=severity,
+                title=title,
+                root_cause_span_id=root_cause["span_id"],
+                root_cause_service=root_cause["service_name"],
+                root_cause_operation=root_cause["operation_name"],
+                reason=reason,
+                duration_ms=root_cause["duration_ms"],
+                status=root_cause["status"],
+                latency_percentage=root_cause["latency_percentage"],
+                explanation=explanation
+            )
+            db.add(db_incident)
+            db.commit()
+            db.refresh(db_incident)
+        return db_incident
+    except Exception as e:
+        db.rollback()
+        logger.error(f"Failed to persist incident for trace {trace_id}: {e}", exc_info=True)
+        return None

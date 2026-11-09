@@ -1,469 +1,565 @@
-# TraceStory — Complete Project Documentation
+# TraceStory — Complete Project Documentation and Interview Revision Guide
 
-This document serves as the master placement-preparation guide and technical study documentation for the **TraceStory Observability AI** project. It details the complete project history, architecture, workflows, algorithms, testing logs, and interview preparation questions.
-
----
-
-## 1. Project Overview
-
-**TraceStory** is an AI-powered distributed tracing and observability platform. Distributed systems are difficult to monitor because a single user transaction travels through multiple service boundaries over the network. When a request fails or experiences latency, developers are forced to parse unreadable, nested JSON telemetry logs to locate the issue.
-
-TraceStory solves this problem by:
-*   **Ingesting** distributed trace spans directly from external applications via an HTTP API or Python SDK.
-*   **Classifying** trace logs into domain dashboards (Banking, Food Delivery, Retail, General).
-*   **Analyzing** system behaviors deterministically to flag explainable Incidents.
-*   **Locating** the exact culprit span utilizing a custom Root Cause Analysis (RCA) scoring algorithm.
-*   **Summarizing** execution bottlenecks and errors into plain-English narratives using Large Language Models (LLMs).
-*   **Visualizing** trace timelines (Gantt-style charts), metrics dashboards, comparison reports, and incident logs in a professional, deep-black observability dashboard.
+This document serves as the master technical interview revision guide for the **TraceStory Observability AI** project. It details the architecture, workflows, data models, algorithms, deployment history, and interview preparation questions based *strictly* on the actual codebase implementation.
 
 ---
 
-## 2. Problem Statement
+## PART 1 — PROJECT OVERVIEW
 
-In microservices architectures, user actions trigger a chain of internal service calls (e.g. `api-gateway` ──► `auth-service` ──► `payment-service` ──► `database-service`). 
-If the overall request takes 2 seconds or crashes:
-*   **Logs are siloed**: Each service writes its own logs, making cross-boundary timelines hard to reconstruct.
-*   **JSON is unreadable**: A raw distributed trace payload is a verbose, deeply nested list of timestamps and IDs.
-*   **Bottlenecks are hidden**: Without correlation, it is difficult to determine if a slow response is caused by a slow database query, network transport overhead, or an external API timeout.
-*   **Alert fatigue is real**: Standard systems flag every minor error or slow query, masking the true root cause of failure.
+### 1. What is TraceStory?
+TraceStory is an AI-powered distributed tracing and observability platform designed to translate complex microservice telemetry into plain-English diagnostics. 
 
-TraceStory takes this complex distributed telemetry, correlates spans by context propagation, and provides plain-English diagnostics immediately.
+### 2. What problem does it solve?
+In distributed microservices, a single user request travels through many services. When a request fails or experiences a latency spike, developers are forced to manually parse unreadable, deeply nested JSON telemetry logs to locate the issue. TraceStory automatically correlates these logs, finds the bottleneck, and explains the root cause in plain English.
 
----
+### 3. Who would use it?
+Backend Engineers, Site Reliability Engineers (SREs), and DevOps professionals who need to quickly debug production incidents.
 
-## 3. Project Evolution
+### 4. Why distributed tracing is useful
+Traditional logging tracks isolated events per service. Distributed tracing passes a unique "Trace ID" across network boundaries, linking all related service operations into a single continuous timeline.
 
-The platform evolved chronologically through ten distinct development stages:
+### 5. What a trace is
+A collection of parent and child spans representing the complete end-to-end execution path of a single transaction or request.
 
-### Stage 1 — Initial TraceStory
-*   **Core Setup**: Built a React frontend, a FastAPI backend, and an SQLite database utilizing SQLAlchemy ORM.
-*   **Trace Ingestion**: Created endpoints to accept distributed tracing span data.
-*   **Service Simulators**: Designed simulated distributed workloads using OpenTelemetry to mimic real-world system interactions:
-    *   **Banking**: Traces representing token verification, ledger updates, and SMS notifications.
-    *   **Food Delivery**: Traces representing checkout validation, restaurant confirmation, and driver assignment.
-    *   **Retail**: Traces representing inventory checking, coupon validation, checkout processing, and shipping.
-    *   **Demo/General**: A generic gateway status query flow.
-*   **AI Summaries**: Used LLMs to summarize raw JSON telemetry into natural language.
+### 6. What a span is
+The basic building block of a trace. It represents a single unit of work (e.g., a database query, an authorization check, an external API call) containing a start/end time, metadata, and status.
 
-### Stage 2 — Professional UI Redesign
-*   **Dark Theme**: Transitioned the frontend to a professional black observability dashboard.
-*   **Layout Elements**: Introduced a structural Sidebar, a functional TopBar, and responsive Metric Cards displaying metrics (total spans, error counts, latency statistics).
-*   **Observability Views**:
-    *   **All Traces**: Table summarizing ingested traces.
-    *   **Trace Detail**: Timeline Gantt chart visualization showing parent-child relationships and span durations.
-    *   **Compare View**: Side-by-side comparison of two traces to isolate latency regressions.
-    *   **Paste Trace**: A JSON input pane allowing developers to paste and ingest raw telemetry.
+### 7. What TraceStory adds beyond storing traces
+Standard tools just store and visualize JSON. TraceStory adds **deterministic Root Cause Analysis (RCA)** to pinpoint the exact failing span, **Domain Classification** to route traces to specific dashboards, and **AI Summarization** using Large Language Models (LLMs) to write a narrative explanation of the failure.
 
-### Stage 3 — AI Classification
-*   **Domain Classification**: Introduced a classification model using rule-based fallbacks and Groq API calls to route incoming traces to specific domain dashboards.
-*   **Dashboards**: Categorized traces into **Banking**, **Food Delivery**, **Retail**, or **General** views to organize complex service architectures.
+### 8. Why TraceStory instead of existing observability tools?
+TraceStory is a project focused on combining trace visualization with deterministic incident detection, RCA scoring, and LLM-assisted natural-language explanations in one workflow. It is not intended to replace mature observability platforms such as Datadog, Jaeger, Grafana, or OpenTelemetry. The project's focus is demonstrating how an observability pipeline can be extended with automated RCA and AI-assisted explanations.
 
-### Stage 4 — AI Summary vs. AI Classification
-*   **Scope Separation**: Differentiated between **AI Classification** (done at ingestion to route traces based on keywords/services) and **AI Summary** (done to explain latency regressions and error causes in plain English).
+### 9. Main features actually implemented
+*   HTTP and SDK Trace Ingestion
+*   Raw JSON Paste Ingestion
+*   Domain Classification (Banking, Food, Retail, General)
+*   Trace Timeline / Gantt Visualization
+*   Side-by-Side Trace Comparison
+*   Deterministic Incident Detection & RCA Scoring
+*   AI-Generated Incident Explanations & Summaries
 
-### Stage 5 — Scope Refinements
-*   **Over-Engineering Prevention**: Removed heavy proprietary auto-instrumentation packages, HTTPX wrappers, GZIP transport layers, multi-tenancy auth blocks, and billing connectors to maintain a fast, local, and lightweight core engine.
+### 10. Current technology stack
+*   **Backend**: Python, FastAPI
+*   **Database**: PostgreSQL (via SQLAlchemy ORM)
+*   **AI/LLM**: Groq API (`groq/compound-mini` model)
+*   **Frontend**: React (SPA)
+*   **Deployment**: Render (Web Service + Static Site + PostgreSQL)
 
-### Stage 6 — Integration-Ready HTTP API
-*   **Public API Ingest**: Configured `POST /api/ingest` and `/api/ingest/paste` with Pydantic field constraints (minimum length checks for IDs, non-negative latency, case-insensitive status enums) and SQLite duplicate span skipping.
+### 11. A 30-second interview explanation
+"TraceStory is an AI-powered distributed tracing platform that translates complex microservice traces into plain-English diagnostics. Apps ingest telemetry through our HTTP API or Python SDK with no third-party runtime dependencies. The FastAPI backend validates the data, classifies traces into business domains, runs a deterministic scoring algorithm to identify the root cause of failures, and generates natural-language incident summaries using Groq's LLM."
 
-### Stage 7 — Python SDK
-*   **Zero-Dependency client**: Implemented `tracestory_sdk`, a lightweight client package wrapping standard `urllib.request` libraries (requiring zero external pip dependencies). Translates backend validation lists into readable client exceptions.
+### 12. A 1-minute interview explanation
+"TraceStory is an observability platform designed to simplify debugging in microservice architectures. Modern requests traverse multiple boundaries, producing unreadable JSON traces. TraceStory ingests this telemetry via an API or a custom Python SDK with no third-party runtime dependencies. The backend groups spans, validates data types using Pydantic, and routes traces to category dashboards. It then runs an incident detection engine checking for errors or latency regressions. If an anomaly is found, a scoring algorithm analyzes the trace tree to isolate the root cause span. Finally, an LLM summarizes the issue into a plain-English explanation, displayed on a professional, dark-themed React dashboard."
 
-### Stage 8 — Incident Detection
-*   **Explainable Detection**: Implemented deterministic rules checking for errors, latency dominance (single span consuming $\ge 70\%$ of request time), or high category latency compared to historical averages.
+### 13. A detailed 2–3 minute explanation
+"TraceStory is structured as a decoupled web application using Python, React, PostgreSQL, and Groq LLMs. On the ingestion path, client services send JSON arrays of spans to `/api/ingest` directly or using our `tracestory_sdk`. FastAPI validates this data using Pydantic models to ensure integrity and prevent invalid state. 
 
-### Stage 9 — Root Cause Analysis (RCA)
-*   **RCA Scorer**: Added `backend/services/rca.py` to evaluate child/parent relationships, scoring each span based on error statuses, latency percentage, leaf nodes (downstream calls), and error attributes. Caches analysis logs and LLM explanations in the database.
+The ingestion pipeline first classifies the trace into a domain dashboard (like Banking or Retail) using keyword parsing and LLM fallbacks. Once valid spans are committed via SQLAlchemy to PostgreSQL, the system triggers Trace Summary generation using the LLM. Then, if the trace exhibits abnormal latency or error statuses, our RCA engine evaluates it. Spans are deterministically scored based on failure statuses, latency share, error attributes, and leaf node positions. The highest-scoring span is flagged as the root cause. 
 
-### Stage 10 — Final Cleanup
-*   **Polish**: Removed non-functional Settings/Notification buttons in `TopBar.js`, cleaned unused lucide icon imports across frontend components, and ran full validation test suites to ensure 0 compile warnings or errors.
+The backend then queries Groq's LLM, providing details of the root cause span and trace timings to generate a concise plain-English explanation. If the LLM is rate-limited, the system seamlessly falls back to a rule-based parser. These summaries are cached in PostgreSQL. The React frontend pulls this data to render domain-specific views, timeline Gantt charts, metrics, and detailed root-cause explanation cards, significantly reducing time-to-resolution for developers."
 
 ---
 
-## 4. Final Architecture
+## PART 2 — REQUIREMENTS
+
+### CURRENT FUNCTIONAL REQUIREMENTS
+*   **Trace Ingestion**: Accept spans via `POST /api/ingest` and `POST /api/ingest/paste`.
+*   **SDK Ingestion**: Provide a Python SDK (`tracestory_sdk`) for programmatic ingestion.
+*   **Trace Storage**: Persist traces in a relational database (PostgreSQL).
+*   **Trace Retrieval**: Fetch lists of traces and detailed trace span hierarchies.
+*   **Trace Visualization**: Display timelines in a React dashboard.
+*   **Trace Comparison**: Compare two traces side-by-side.
+*   **Category Filtering**: Route traces into domains (general, banking, food, retail).
+*   **Incident Detection**: Flag traces violating latency thresholds or containing errors.
+*   **Root Cause Analysis (RCA)**: Rank spans to identify the true bottleneck/failure.
+*   **AI-Generated Summaries**: Translate traces and RCA results into English paragraphs.
+
+### CURRENT NON-FUNCTIONAL REQUIREMENTS
+*   **Reliability**: The system must gracefully fall back to deterministic string generation if the external LLM provider (Groq) is offline.
+*   **Performance**: Core incident detection and RCA must be deterministic and fast, without blocking on LLM network calls for every trace.
+*   **Maintainability**: Backend data models must be strictly validated at the HTTP boundary using Pydantic.
+
+### FUTURE / NOT IMPLEMENTED REQUIREMENTS
+*   Authentication / RBAC
+*   Real-time trace streaming / WebSockets
+*   Auto-instrumentation agents (currently manual/SDK based)
+*   Distributed queuing (Kafka/RabbitMQ)
+
+---
+
+## PART 3 — HIGH-LEVEL DESIGN ⭐
 
 ```
-External Application
-        │
-        ├────────────── HTTP API (direct HTTP POST)
-        │
-        └────────────── Python SDK (tracestory_sdk wrapper client)
-                         │
-                         ▼
-                 POST /api/ingest
-                         │
-                         ▼
-                  FastAPI Backend
-                         │
-              ┌──────────┼──────────┐
-              ▼          ▼          ▼
-        Validation   Classification  Incident
-       (Pydantic)    (Rule/LLM)     Detection
-              │          │          │
-              └──────────┼──────────┘
-                         ▼
-                    RCA Analysis (rca.py Scoring Engine)
-                         │
-                         ▼
-                     AI Summary (Groq LLaMA / Fallbacks)
-                          │
-                          ▼
-                    PostgreSQL Database (spans, trace_summaries, incidents tables)
-                          │
-                          ▼
-                    React Frontend (Obsvervability Dashboard)
-                         │
-       ┌─────────┬───────┼────────┬─────────┐
-       ▼         ▼       ▼        ▼         ▼
-   All Traces Incidents Banking  Compare  Trace Detail
-                         │
-                 Food / Retail / General
+ External Application / Python SDK
+                │
+                ▼
+      Trace Ingestion (HTTP POST)
+                │
+                ▼
+       FastAPI Backend Web Service
+                │
+      ┌─────────┼─────────┐
+      ▼         ▼         ▼
+Validation  Classification RCA / Incident 
+(Pydantic)  (Rule/LLM)    Detection
+                │
+                ▼
+           LLM Services (Groq)
+                │
+                ▼
+            PostgreSQL (Render)
+                │
+                ▼
+      React Dashboard (Static Site)
 ```
 
----
+### Component Explanations:
+*   **Python SDK**: A lightweight wrapper allowing developers to send traces programmatically. It sends HTTP POST requests to the backend.
+*   **FastAPI Backend**: The core processing engine. It exposes API endpoints, orchestrates validation, routing, RCA scoring, and database persistence.
+*   **PostgreSQL**: The relational database persisting spans, AI summaries, and incident records.
+*   **LLM Services (Groq)**: Analyzes trace payloads and RCA results to generate plain-English narratives.
+*   **React Dashboard**: A Single Page Application (SPA) providing the user interface for monitoring and debugging traces.
 
-## 5. Backend Architecture
-
-The backend is built with Python and FastAPI, located under the `backend/` directory:
-
-*   [backend/main.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/main.py): Sets up the FastAPI app, manages CORS origins, automatically initializes the database engine tables, and registers API routers.
-*   [backend/database.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/database.py): Configures SQLAlchemy connection session markers (resolving PostgreSQL via `DATABASE_URL` with SQLite thread fallbacks).
-*   [backend/models.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/models.py): Defines DB schemas: `Span` (raw telemetry), `TraceSummary` (AI summaries and metrics), and `Incident` (RCA findings, severities, and AI root cause descriptions).
-*   [backend/routers/ingest.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/routers/ingest.py): Handles ingestion endpoints. Runs Pydantic validators, checks and discards duplicate spans, and triggers the classification/summarization/incident pipeline.
-*   [backend/routers/traces.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/routers/traces.py): Serves list data, embedding lazy-evaluated incident information for legacy traces.
-*   [backend/routers/summary.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/routers/summary.py): Fetches trace summary summaries or triggers summaries generation.
-*   [backend/routers/incidents.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/routers/incidents.py): Exposes `GET /api/incidents` and `GET /api/incidents/{trace_id}` to retrieve RCA metadata.
-*   [backend/services/parser.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/services/parser.py): Groups raw flat spans list into structured call hierarchies.
-*   [backend/services/summarizer.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/services/summarizer.py): Integrates with the Groq API (LLaMA-3.1-8b) to run trace routing classification, trace summarizations, and rule-based fallbacks.
-*   [backend/services/rca.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/backend/services/rca.py): Evaluates trace latency dominance, computes span suspicion scores, identifies likely root causes, and generates the AI explanation.
+### Production Deployment Architecture (Render):
+*   **React Static Site**: Hosted on Render as a static site, served directly to the user's browser. Communicates via HTTP to the backend.
+*   **FastAPI Web Service**: Hosted on Render as a Python web service, exposing the `api/` endpoints.
+*   **PostgreSQL**: A managed Render PostgreSQL database instance connected to the backend via `DATABASE_URL`.
 
 ---
 
-## 6. Frontend Architecture
+## PART 4 — COMPLETE DATA FLOW ⭐⭐⭐
 
-The React single-page application is structured under `frontend/src/`:
+### A. Paste Trace Flow
+1. **User** pastes a JSON array of spans into the React Paste Trace UI.
+2. **React** sends a `POST` request to `/api/ingest/paste`.
+3. **FastAPI** validates the payload against Pydantic models.
+4. The trace is **classified** into a category.
+5. Unique spans are saved to **PostgreSQL**.
+6. The backend triggers **Trace Summary generation** and **Incident Detection/RCA**.
+7. The backend returns a success response with the `trace_id`.
+8. **React** redirects the user to the Trace Detail view.
 
-*   [frontend/src/App.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/App.js): Serves as the central application shell, managing the active view state and mounting dashboard panels.
-*   [frontend/src/components/Sidebar.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/Sidebar.js): The left-side navigation panel divided into logical groups: Ingest, Views, and Categories.
-*   [frontend/src/components/TopBar.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/TopBar.js): Header containing the trace search engine and static Admin indicators.
-*   [frontend/src/components/PasteTrace.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/PasteTrace.js): Code input editor for pasting custom JSON spans. Formats FastAPI validation details to prevent React child rendering crashes.
-*   [frontend/src/components/AllTraces.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/AllTraces.js): Renders traces in lists with metric aggregates (error rates, durations) and severity incident badges.
-*   [frontend/src/components/TraceDetail.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/TraceDetail.js): Displays trace timelines in Gantt style, parent-child hierarchies, attributes tables, AI summary narratives, and the Incident RCA drawer card.
-*   [frontend/src/components/CompareView.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/CompareView.js): Mounts a split panel comparing latency logs and highlighting regression roots.
-*   [frontend/src/components/IncidentsList.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/IncidentsList.js): Displays active system incident tickets, detailing root causes and severities.
-*   [frontend/src/components/MetricCard.js](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/frontend/src/components/MetricCard.js): Small dashboard metric widget displaying values and icons.
+### B. External HTTP Ingestion Flow
+1. **External application** sends a `POST` request to `/api/ingest` with span telemetry.
+2. **FastAPI backend** receives the payload.
+3. **Pydantic** validates data types, string lengths, and status enums.
+4. The backend **classifies** the trace into a category.
+5. **PostgreSQL** persists the spans (ignoring existing `span_id` duplicates).
+6. The backend runs LLM trace summary generation and deterministic RCA scoring synchronously.
+6. The backend returns an HTTP 200 success message.
 
----
+### C. Python SDK Flow
+1. **Application** code creates a `TraceStory(url)` client instance.
+2. The application calls `client.ingest([spans])`.
+3. **TraceStory SDK** constructs a JSON payload and uses standard `urllib` to execute an HTTP POST request to the ingestion endpoint.
+4. **Backend** processes and persists the data in **PostgreSQL**.
 
-## 7. Trace Ingestion Flow
+### D. Viewing a Trace Flow
+1. User clicks a trace in the **React** UI.
+2. React makes a `GET /api/traces/{id}` request.
+3. **FastAPI** queries **PostgreSQL** for all spans associated with `trace_id`.
+4. FastAPI groups spans hierarchically and retrieves the AI summary and incident data.
+5. FastAPI returns the JSON response.
+6. **React** renders the Gantt timeline, trace summary, and RCA Incident Drawer.
 
-1.  **Application Workload**: An external system generates OpenTelemetry-compatible span events.
-2.  **API Transport**: The spans are submitted via HTTP POST to `/api/ingest` (or manually pasted in the UI).
-3.  **Pydantic Assertions**: FastAPI checks the payload for correct data types, non-empty IDs/names, and case-insensitive status entries.
-4.  **Database Commit**: Clean, non-duplicate spans are committed to the database (PostgreSQL or local SQLite fallback).
-5.  **Domain Classification**: `classify_trace` matches trace operations to keywords, falling back to LLaMA classification to route the trace to a category.
-6.  **Incident Evaluation**: The system runs `evaluate_incident()` to verify if spans violate errors, latency, or SLA average baselines.
-7.  **RCA Scoring**: If an incident is detected, it runs a deterministic scoring algorithm to identify the root cause span, queries Groq for explanation context, and caches the result.
-8.  **AI Summarization**: The backend calls `generate_summary()` to write a plain-English explanation.
-9.  **Relational Persistence**: The summary, category classification, and incident details are saved in `trace_summaries` and `incidents`.
-10. **Frontend Display**: React pulls summaries, updates dashboards, and displays timeline Gantt blocks.
-
----
-
-## 8. AI Classification
-
-*   **Definition**: Classification routes trace telemetry into business category channels.
-*   **Supported Categories**: `banking`, `food`, `retail`, or `general`.
-*   **Resolution Strategy**:
-    *   *Direct Assignment*: Checks if the span payload contains category tags.
-    *   *Keyword Parsing*: Scans operation and service names for key matches (e.g. `ledger` ──► `banking`, `restaurant` ──► `food`).
-    *   *AI Fallback*: Prompts the LLaMA model to categorize based on service architecture.
-*   **Classification vs. AI Summary**: Classification is an ingestion-time routing decision, whereas the AI Summary is a narrative analysis explaining execution times and error events.
-
----
-
-## 9. AI Summary
-
-*   **Context Provided**: The model is prompted with structured JSON trace parameters: service name, operation name, absolute latencies, status flags, attributes, and total trace timings.
-*   **AI Summary Output**: A 2-3 sentence overview highlighting errors and slow services.
-*   **Rule-Based Fallbacks**: If Groq is unavailable, a local python parser calculates the slowest span and failed operations to formulate a backup summary.
+### E. Incident Flow
+1. A **Trace** is ingested.
+2. **Incident Detection** evaluates if total latency is high, latency is dominated by one span, or errors are present.
+3. If abnormal, **Severity Determination** categorizes it (LOW, MEDIUM, HIGH, CRITICAL).
+4. **RCA Service** deterministically scores every span in the trace to find the root cause.
+5. An **LLM** generates an explanation of the root cause span.
+6. An Incident record is saved to PostgreSQL.
+7. The **React Incident UI** queries `/api/incidents` to display the active alert.
 
 ---
 
-## 10. Incident Detection
+## PART 5 — LOW-LEVEL DESIGN ⭐⭐⭐
 
-*   **Anomalous Signals**:
-    1.  *Error Condition*: One or more spans have `status == "ERROR"`.
-    2.  *Latency Dominance*: A single span takes $\ge 70\%$ of the trace's total duration.
-    3.  *High Total Latency*: Total trace duration is $\ge 1.5\times$ higher than the category average.
-*   **Severity Tiers**: `LOW` (minor bottlenecks), `MEDIUM` (isolated error or significant latency), `HIGH` (errors combined with latency bottlenecks, or severe SLA deviations), and `CRITICAL` (multiple error spans and major bottlenecks).
-*   **Why It Differs from Red Spans**: An individual operation failing (`ERROR`) might be a minor retryable warning. An **Incident** flags systemic regressions or severe bottlenecks affecting the overall user request.
+### Backend Structure
+
+*   **`backend/main.py`**:
+    *   *Responsibility*: Application entry point. Configures FastAPI, sets up CORS via `FRONTEND_ORIGIN`, creates DB tables using SQLAlchemy, and registers API routers.
+*   **`backend/routers/ingest.py`**:
+    *   *Responsibility*: Ingestion API logic.
+    *   *Important classes*: `SpanInput`, `IngestRequest`.
+    *   *Flow*: Runs Pydantic validation -> calls `classify_trace` -> dedupes spans & persists to DB -> calls `generate_summary` -> calls `evaluate_incident`.
+*   **`backend/services/rca.py`**:
+    *   *Responsibility*: Deterministic incident detection and scoring.
+    *   *Functions*: `detect_incident`, `calculate_severity`, `calculate_rca`, `evaluate_incident`.
+*   **`backend/services/summarizer.py`**:
+    *   *Responsibility*: AI integration.
+    *   *Dependencies*: `groq` client. Contains logic for classification, trace summarization, and rule-based fallback generation if the LLM fails.
+*   **`backend/database.py`**:
+    *   *Responsibility*: DB Connection management. Defines `get_db()` dependency generator and initializes the SQLAlchemy engine.
+
+### Request Lifecycle Example (`POST /api/ingest`)
+1. **HTTP Request** hits the `/api/ingest` route.
+2. **Validation**: FastAPI injects the payload into the `IngestRequest` Pydantic model. If it fails (e.g. `duration_ms` is negative), FastAPI instantly returns a 422 Unprocessable Entity error.
+3. **Business Logic**: Spans are iterated. Duplicates are checked. Classification functions are invoked.
+4. **Database**: Valid spans are added to the SQLAlchemy session and committed.
+5. **Response**: A JSON success message is returned.
+
+### Pydantic Validation
+*   **Models**: `SpanInput`
+*   **Validations**: Ensures `span_id` and `trace_id` are `min_length=1`. Ensures `duration_ms` is `>= 0`. Validates that `status` is exactly one of `'OK', 'ERROR', 'UNSET'`.
+*   **Why it matters**: It prevents malformed data from crashing the database or RCA algorithms downstream. The backend schema is the absolute source of truth.
+
+### SQLAlchemy Usage
+*   **How it is used**: SQLAlchemy is used as an Object Relational Mapper (ORM) to interact with PostgreSQL.
+*   **Sessions**: `get_db()` yields a session for each request, ensuring connections are closed automatically.
+*   **Models**: `Span`, `TraceSummary`, `Incident`.
+*   **Relationships**: No hard `ForeignKey` constraints are currently enforced in the DB schema definitions; relationships are handled logically via indexed `trace_id` columns.
 
 ---
 
-## 11. Root Cause Analysis
+## PART 6 — DATABASE DESIGN ⭐⭐⭐
 
-*   **Deterministic Scorer**: Scores spans using predefined points:
-    *   `ERROR` status: `+100` points
-    *   Latency share: `percentage * 50` points
-    *   Error metadata: `+20` points (e.g. if the attributes dict contains `"error"` or `"exception"`)
-    *   Leaf Node: `+10` points (spans with no children in the trace tree structure, indicative of database/cache/downstream issues)
-    *   Absolute Duration: `min(duration_ms / 100, 30)` points (for spans taking $> 100 \text{ ms}$)
-*   **AI explanation**: Generates a 1-2 sentence description explaining the root cause span, utilizing a rule-based backup string if Groq is offline.
+### CURRENT DATABASE DESIGN
+
+**Database Technology**: PostgreSQL (Render managed instance)
+
+**Tables / Models**:
+
+1.  **`spans`**
+    *   *Purpose*: Stores raw telemetry operations.
+    *   *Important Columns*: `span_id` (PK, String), `trace_id` (String, Index), `parent_id` (String), `service_name`, `operation_name`, `duration_ms`, `status`, `category`.
+2.  **`trace_summaries`**
+    *   *Purpose*: Caches the AI-generated English narrative and aggregate metrics for a trace.
+    *   *Important Columns*: `trace_id` (PK), `summary`, `root_service`, `total_duration_ms`, `has_error`, `category`.
+3.  **`incidents`**
+    *   *Purpose*: Stores RCA findings and severity levels for abnormal traces.
+    *   *Important Columns*: `trace_id` (PK), `severity`, `title`, `root_cause_span_id`, `root_cause_service`, `root_cause_operation`, `reason`, `duration_ms`, `status`, `latency_percentage`, `explanation`.
+
+**Why PostgreSQL?**:
+Initially, SQLite was used. PostgreSQL was chosen for production because TraceStory is a centralized observability platform receiving concurrent trace POST requests from multiple external application servers. PostgreSQL handles high concurrency safely, whereas SQLite suffers from database locking under simultaneous writes.
+
+### POSSIBLE FUTURE DATABASE IMPROVEMENTS (Not Implemented)
+*   Adding explicit foreign key constraints (`ON DELETE CASCADE`).
+*   Migrating to a time-series or columnar database like ClickHouse for large-scale analytical trace queries.
+*   Implementing database partitioning by date for massive trace volumes.
 
 ---
 
-## 12. Compare Feature
+## PART 7 — API DESIGN ⭐⭐⭐
 
-Compare mode takes two trace IDs, groups their service operations side-by-side, identifies where latencies diverge (e.g. baseline `check_stock` takes 50ms, regression trace takes 800ms), and calls the AI summarizer to explain the performance degradation.
+Endpoints verified against the actual FastAPI codebase:
+
+*   **`GET /api/traces`**: Returns a list of traces with aggregate metrics.
+*   **`GET /api/traces/{id}`**: Returns all child spans and hierarchy data for a specific trace ID.
+*   **`GET /api/summary/{id}`**: Fetches or generates the AI trace summary for a given trace.
+*   **`POST /api/compare`**: Accepts a payload with `trace_id_a` and `trace_id_b`, returning a side-by-side comparison and AI-generated regression summary.
+*   **`POST /api/ingest/paste`**: Same as standard ingest, but strictly processes UI-pasted trace telemetry and returns the `trace_id`.
+*   **`POST /api/ingest`**: The primary ingestion endpoint. Accepts an array of spans, validates them, persists them, and triggers background processing.
+*   **`GET /api/incidents`**: Returns a list of all detected incidents across the platform.
+*   **`GET /api/incidents/{trace_id}`**: Retrieves specific RCA incident details for a single trace.
+*   **`GET /health`**: Standard liveness probe returning `{"status": "ok"}`.
 
 ---
 
-## 13. Integration API
+## PART 8 — TRACE AND SPAN DATA MODEL ⭐⭐⭐
 
-*   **Endpoint**: `POST /api/ingest`
-*   **Payload Format**:
-    ```json
+TraceStory expects a flat array of spans. The exact `SpanInput` schema validated by Pydantic is:
+
+*   `span_id` (str, required, length >= 1)
+*   `trace_id` (str, required, length >= 1)
+*   `parent_id` (str, optional)
+*   `service_name` (str, required, length >= 1)
+*   `operation_name` (str, required, length >= 1)
+*   `duration_ms` (float, required, >= 0)
+*   `status` (str, required: "OK", "ERROR", "UNSET")
+*   `attributes` (dict, optional)
+*   `category` (str, optional, defaults to "general")
+
+**Relationships**:
+A "trace" is logically constructed by finding all spans sharing the same `trace_id`. The exact hierarchical tree is built using `parent_id`. If `parent_id` is null/omitted, it is the root span.
+
+**Valid Example**:
+```json
+{
+  "spans": [
     {
-      "spans": [
-        {
-          "trace_id": "tx-100",
-          "span_id": "span-200",
-          "parent_id": "span-199",
-          "service_name": "payment-service",
-          "operation_name": "charge_card",
-          "duration_ms": 120.4,
-          "status": "OK",
-          "attributes": {
-            "amount": 25.0
-          }
-        }
-      ]
+      "trace_id": "tx-123",
+      "span_id": "span-1",
+      "service_name": "gateway",
+      "operation_name": "HTTP GET",
+      "duration_ms": 150.0,
+      "status": "OK",
+      "attributes": {"http.route": "/checkout"}
     }
-    ```
-*   **Response**: `{"message": "1 spans ingested successfully", "category": "retail"}`.
-
----
-
-## 14. Python SDK
-
-*   **Package**: `tracestory_sdk`
-*   **Client Class**: `TraceStory` initialized with base URL.
-*   **Mechanism**: Uses Python standard library `urllib` to make HTTP POST requests, avoiding third-party package dependencies like `httpx` or `requests`.
-*   **Validation**: Performs client-side checks and converts backend HTTP errors into structured exceptions (`TraceStoryError`).
-
----
-
-## 15. Database Schema & Relationships
-
-```
-┌─────────────────────────────────┐
-│              spans              │
-├─────────────────────────────────┤
-│ span_id (PK, String)            │
-│ trace_id (String, FK-Link)      │◄───────┐
-│ parent_id (String, Nullable)    │        │
-│ service_name (String)           │        │
-│ operation_name (String)         │        │
-│ duration_ms (Float)             │        │
-│ status (String)                 │        │
-│ attributes (JSON)               │        │
-│ category (String)               │        │
-│ created_at (DateTime)           │        │
-└─────────────────────────────────┘        │
-                                           │
-┌─────────────────────────────────┐        │ (trace_id links)
-│         trace_summaries         │        │
-├─────────────────────────────────┤        │
-│ trace_id (PK, String)           │◄───────┤
-│ summary (Text)                  │        │
-│ root_service (String)           │        │
-│ total_duration_ms (Float)       │        │
-│ has_error (String)              │        │
-│ category (String)               │        │
-│ created_at (DateTime)           │        │
-└─────────────────────────────────┘        │
-                                           │
-┌─────────────────────────────────┐        │
-│            incidents            │        │
-├─────────────────────────────────┤        │
-│ trace_id (PK, String)           │◄───────┘
-│ severity (String)               │
-│ title (String)                  │
-│ root_cause_span_id (String)     │
-│ root_cause_service (String)     │
-│ root_cause_operation (String)   │
-│ reason (String)                 │
-│ duration_ms (Float)             │
-│ status (String)                 │
-│ latency_percentage (Float)      │
-│ explanation (Text, Nullable)    │
-│ created_at (DateTime)           │
-└─────────────────────────────────┘
-
----
-
-## 15b. Database Architecture
-
-### Original
-SQLite
-
-### Current
-PostgreSQL
-
-### Rationale
-Moving to PostgreSQL was done to prepare the application for external integration and production deployment. Rationale points:
-- **Concurrent Access**: PostgreSQL safely coordinates multiple concurrent write operations from different external client instances, which would block or lock a single-write SQLite file.
-- **Production Deployment**: Platforms like Render expect robust, client-server databases rather than local disk files which are wiped on server restart/redeploy.
-- **Scalability & Persistence**: Ensures transaction traces are safely and permanently stored, queryable over long-term operations, and scales with data volume.
-- **ORM Isolation**: The application uses SQLAlchemy so the database implementation remains separated from the application logic.
+  ]
+}
 ```
 
 ---
 
-## 16. Testing
+## PART 9 — INCIDENT DETECTION AND RCA ⭐⭐⭐
 
-### Test Suites
-*   [tests/test_e2e.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/tests/test_e2e.py): End-to-end integration test spawning backend, ingesting traces, and asserting classifications. Handles database locks on Windows consoles safely by truncating tables directly using SQLite.
-*   [tests/test_rca.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/tests/test_rca.py): Unit tests for incident detection, scoring thresholds, and fallbacks.
-*   [tests/test_sdk.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/tests/test_sdk.py): Mock tests asserting SDK client parameter checks and error conversions.
-*   [tests/verify_invalid_payloads.py](file:///c:/Users/R%20Mohith/Mohith/PROJECTS/tracestory/tests/verify_invalid_payloads.py): Integration test checking validation rules against incorrect API requests.
+This is the core differentiating logic of TraceStory. Located in `backend/services/rca.py`.
 
-### Test Results
-Running `pytest` passes all 13 tests:
-```
-tests\test_e2e.py .                                                      [  7%]
-tests\test_rca.py .......                                                [ 61%]
-tests\test_sdk.py .....                                                  [100%]
+### 1. Incident Detection
+A trace is flagged as an incident if it meets ANY of these deterministic rules:
+*   **Error-based**: At least one span has `status == "ERROR"`.
+*   **Latency Dominance**: A single span consumes $\ge 70\%$ of the trace's total duration AND total duration is $> 150ms$.
+*   **High Total Latency**: Total duration is $> 1000ms$ AND is $> 1.5\times$ the category historical average, or absolute duration exceeds $1500ms$.
 
-======================= 13 passed, 1 warning in 25.37s ========================
-```
+### 2. Severity Tiers
+*   **CRITICAL**: Multiple errors + severe latency (max_pct $\ge 50\%$ or total $> 1500ms$).
+*   **HIGH**: 1 error + max_pct $\ge 50\%$, or total duration $> 2500ms$ (or $> 2000ms$ if $> 2\times$ category average).
+*   **MEDIUM**: Isolated error, or max_pct $\ge 70\%$ and total $> 500ms$.
+*   **LOW**: Minor latency anomalies.
 
----
+### 3. RCA Scoring
+Once flagged as an incident, EVERY span is evaluated and scored to find the true root cause:
+*   **Error status**: `+100` points
+*   **Latency share**: `percentage * 50` points
+*   **Error attributes**: `+20` points (if "error" or "exception" exists in attributes)
+*   **Leaf Node**: `+10` points (If the span has no children, it means a downstream DB or external API is the likely bottleneck)
+*   **Absolute Latency**: For spans $> 100ms$, adds `min(duration_ms / 100, 30)` points.
 
-## 17. Known Limitations
-
-*   **Local SQLite Persistence**: SQLite is single-write only, which can limit scalability under high-throughput concurrent ingestion workloads.
-*   **No Authentication/Security**: Ingestion API endpoints have no JWT authentication, API keys, or role-based access control (RBAC).
-*   **Manual Instrumentation**: TraceStory does not support auto-instrumentation or framework injection agents; developers must manually export span lists.
-*   **Static SLA Baselines**: High-latency anomalies rely on static averages rather than dynamic percentiles.
-
----
-
-## 18. Why Certain Features Were Omitted
-
-To keep the platform lightweight and local, several features were intentionally avoided:
-*   **Kafka/RabbitMQ**: Added unnecessary infrastructure overhead for local workloads.
-*   **Celery/Redis**: Avoided to keep the system serverless and run backend processes in-memory without background worker setups.
-*   **OTel Auto-Instrumentation**: Explicit REST API endpoints provide clearer code control and easier language integrations.
-*   **GZIP/Batching/Billing**: Removed to keep the client SDK simple, readable, and easy to maintain.
+**Why deterministic?**
+Using an LLM to detect incidents for *every single trace* is slow, expensive, and prone to hallucination. Deterministic rules ensure 100% reliable, fast detection and scoring. We only use the LLM at the very end to *explain* the deterministic finding.
 
 ---
 
-## 19. Interview Questions
+## PART 10 — AI / LLM ARCHITECTURE ⭐⭐⭐
 
-### General Observability
-*   **Q: What is TraceStory?**
-    *   *A*: TraceStory is an AI-powered distributed tracing and observability platform that ingests distributed trace JSON payloads, visualizes execution paths, detects abnormal behavior, and uses LLMs to write plain-English summaries and root cause explanations.
-*   **Q: What problem does it solve?**
-    *   *A*: In microservice architectures, requests span across multiple service boundaries. Diagnosing failures or latency spikes from raw JSON logs is slow and complex. TraceStory translates this telemetry into natural language and highlights bottlenecks automatically.
-*   **Q: Why distributed tracing?**
-    *   *A*: Traditional logging tracks isolated service events. Distributed tracing links related calls across network boundaries using a shared correlation ID, enabling system-wide timeline analysis.
-*   **Q: What is a span?**
-    *   *A*: The basic building block of a trace. It represents a single unit of work (e.g. database query, authorization check) with start/end times, metadata, and status.
-*   **Q: What is a trace?**
-    *   *A*: A collection of parent-child spans representing the complete end-to-end execution path of a transaction request.
+**Implementation**: TraceStory uses the Groq API (specifically the `groq/compound-mini` model) via the `groq` python client in `backend/services/summarizer.py`.
 
-### Backend & Databases
-*   **Q: Why FastAPI?**
-    *   *A*: FastAPI is fast, asynchronous, auto-generates OpenAPI specs, and uses Pydantic to enforce data validation.
-*   **Q: How does `/api/ingest` work?**
-    *   *A*: It validates the JSON format against Pydantic models, skips duplicate spans, persists them to the database, routes the trace to a category, and triggers incident detection and RCA.
-*   **Q: Why Pydantic?**
-    *   *A*: It enforces strict types (e.g., non-negative duration, string lengths) at the API boundary, returning clear HTTP 422 validations for bad data.
-*   **Q: Why SQLite?**
-    *   *A*: It is a serverless, local database file that requires zero setup, making it ideal for local testing and prototyping.
-*   **Q: Why did you move from SQLite to PostgreSQL?**
-    *   *A*: We initially used SQLite because it was simple for local development. When preparing TraceStory for external integration and deployment, I moved to PostgreSQL because TraceStory can receive telemetry from multiple external applications and PostgreSQL provides better concurrency, persistence, and scalability.
-*   **Q: How are parent-child spans represented?**
-    *   *A*: Through the `parent_id` column. If span B has `parent_id` matching span A's `span_id`, span B is a child operation of span A.
+**What the LLM DOES**:
+1.  **Trace Summaries**: Given a trace structure, it writes a 2-3 sentence paragraph explaining what happened.
+2.  **RCA Explanations**: Given a deterministically identified root cause span, it writes a natural language explanation of the failure.
+3.  **Trace Comparison**: Writes a paragraph comparing the performance of two traces.
+4.  **Classification (Fallback)**: If keyword parsing fails, it assigns a domain category.
 
-### Frontend
-*   **Q: Why React?**
-    *   *A*: React allows building a responsive, single-page application dashboard with reusable components.
-*   **Q: How does `App.js` manage views?**
-    *   *A*: It uses a state variable `currentView` (e.g. `"paste"`, `"all"`, `"incidents"`) to determine which dashboard component to mount.
-*   **Q: How does Trace Detail work?**
-    *   *A*: It fetches all spans for a trace, sorts them by timestamp, and renders a Gantt timeline showing parent-child hierarchies and absolute execution latencies.
+**What the LLM DOES NOT do**:
+It does *not* detect incidents, and it does *not* calculate which span is the root cause. This architectural decision prevents hallucinations and saves massive compute costs.
 
-### AI Capabilities
-*   **Q: What does classification do?**
-    *   *A*: Routes traces to specific domain dashboards (Banking, Food Delivery, Retail, General) by parsing service names for keywords or calling LLaMA.
-*   **Q: What does summarization do?**
-    *   *A*: Translates the trace timelines, error statuses, and attributes into a short plain-English explanation of the transaction.
-*   **Q: Why use an LLM?**
-    *   *A*: LLMs excel at synthesizing unstructured attributes and complex dependencies into a readable narrative for operators.
-*   **Q: What happens if the LLM fails?**
-    *   *A*: The backend catches the exception and falls back to a rule-based generator that calculates the slowest span and failed operations, ensuring the system remains functional.
-
-### Incident Detection & RCA
-*   **Q: What is an incident?**
-    *   *A*: A trace exhibiting abnormal behavior, such as containing failed spans, latency bottlenecks, or exceeding SLA execution times.
-*   **Q: Why isn't every ERROR span an incident?**
-    *   *A*: A minor, non-blocking operation (e.g. a failed retryable notification) might return `ERROR` but not impact the user transaction. Incidents are reserved for significant system regressions.
-*   **Q: How do you detect latency anomalies?**
-    *   *A*: By checking if a single span consumes $\ge 70\%$ of the request duration, or if total duration exceeds $1.5\times$ the category average.
-*   **Q: How does RCA select the root cause?**
-    *   *A*: It uses a scoring algorithm that awards points for errors, latency contributions, leaf node positions (downstream APIs/DBs), and error attributes.
-*   **Q: Why use deterministic scoring instead of a pure LLM?**
-    *   *A*: Deterministic scoring is explainable, consistent, and fast. The LLM is used only to translate these findings into a natural language description.
-
-### Integration
-*   **Q: How can another application use TraceStory?**
-    *   *A*: By posting JSON trace lists to `/api/ingest` directly or using the `tracestory_sdk` Python client.
-*   **Q: What is an SDK?**
-    *   *A*: A Software Development Kit that abstracts low-level network details (HTTP requests, JSON parsing, error mappings) into easy-to-use client methods.
-*   **Q: Why create a Python SDK?**
-    *   *A*: It provides developers with a convenient, type-safe wrapper to ingest traces with minimal code.
-*   **Q: How does the SDK communicate with TraceStory?**
-    *   *A*: It posts JSON payloads to the `/api/ingest` HTTP endpoint via Python's standard `urllib` module.
-*   **Q: Why doesn't the SDK access the database?**
-    *   *A*: To maintain separation of concerns. The client SDK is responsible only for transport, while the backend API handles validation, routing, persistence, and AI summaries.
-
-### Architecture & Production
-*   **Q: Explain the complete project flow.**
-    *   *A*: Client triggers trace ──► SDK wraps and posts to `/api/ingest` ──► FastAPI validates ──► Commits to SQLite ──► Ingestion triggers classification, incident detection, and RCA scoring ──► Caches summary results ──► React pulls data and updates the UI.
-*   **Q: What would you change for production?**
-    *   *A*: I would migrate persistence to ClickHouse, introduce Redis for caching, buffer requests with Kafka, and add OAuth2 JWT security.
-*   **Q: What are the current limitations?**
-    *   *A*: Lack of user authentication, local file database write locks, manual trace export, and static SLA averages.
+**Resilience & Fallbacks**:
+If the Groq API fails, rate limits, or times out (enforced 2.0s timeout in code), the backend catches the exception and generates a rule-based fallback string (e.g., `"The operation X in service Y contributed the most latency, taking Z ms."`).
 
 ---
 
-## 20. Final Placement Explanation
+## PART 11 — FRONTEND ARCHITECTURE
 
-### 30-Second Version
-"TraceStory is an AI-powered distributed tracing platform that translates complex microservice traces into plain-English diagnostics. External apps ingest data through our HTTP API or zero-dependency Python SDK. The FastAPI backend validates telemetry, classifies traces into business domains, runs a scoring algorithm to identify the root cause of failures, and generates natural-language incident summaries using Groq's LLaMA model."
+**Application Structure**: React Single Page Application (SPA).
+*   **`App.js`**: Core router shell, manages the active view state (`currentView`).
+*   **`Sidebar.js` & `TopBar.js`**: UI layout and navigation.
+*   **`AllTraces.js`**: Renders the main table of traces, showing aggregates and severity badges.
+*   **`TraceDetail.js`**: The most complex component. Renders the hierarchical Gantt chart timeline, the AI summary box, and the RCA Incident drawer.
+*   **`PasteTrace.js`**: Form window for manual JSON ingestion.
+*   **`CompareView.js`**: Dual-pane trace comparison UI.
+*   **`IncidentsList.js`**: Dashboard dedicated to active incidents.
 
-### 1-Minute Version
-"TraceStory is an observability platform designed to simplify debugging in microservice architectures. Modern requests traverse multiple boundaries, producing unreadable JSON traces. TraceStory ingests this telemetry via an API or a custom, lightweight Python SDK. 
-The backend groups spans, validates data types using Pydantic, and routes traces to category dashboards (Banking, Food, Retail, General). It then runs a deterministic incident detection engine checking for error spans or latency regressions. If an anomaly is found, a scoring algorithm analyzes the trace tree to isolate the root cause span. Finally, LLaMA summarizes the issue into a plain-English explanation, displayed on a responsive, dark-themed React dashboard."
+**API Communication**: The frontend uses `fetch` to communicate with the FastAPI backend URL (configured via `REACT_APP_API_URL`).
 
-### 2-Minute Version
-"TraceStory is an AI-enhanced distributed tracing platform that solves log fragmentation and alert fatigue in distributed systems. When a microservices request fails or slows down, finding the source is difficult. TraceStory provides a clean, open HTTP ingestion API and a custom Python SDK to stream OTel-compatible spans to a FastAPI backend.
-The backend parses spans, enforces strict validation constraints, and performs domain-specific classification. An incident detection engine evaluates execution parameters against SLA baselines. When anomalies are detected, a deterministic scoring algorithm ranks spans by error status, latency share, leaf node positions, and error attributes to pinpoint the exact root cause. 
-Rather than forcing operators to inspect timeline charts manually, TraceStory queries Groq's LLaMA model to write a concise, plain-English summary of what broke and why. These insights are cached in a local SQLite database and served to a React frontend, which displays timeline charts, comparison reports, and active incident lists."
+---
 
-### Detailed Technical Architecture Version
-"TraceStory is structured as a decoupled web application utilizing python, React, SQLite, and Groq LLaMA models. 
+## PART 12 — PYTHON SDK
 
-On the ingestion path, client services send JSON arrays of spans to `/api/ingest` using the zero-dependency standard library `tracestory_sdk`. FastAPI validates this data using Pydantic models (e.g. `SpanInput`). To prevent integrity conflicts, a deduplication step discards pre-existing `span_id` entries.
+**Purpose**: Allows external Python applications to send telemetry to TraceStory without writing manual HTTP wrapper code.
 
-Once spans are committed via SQLAlchemy, the ingestion pipeline evaluates the trace. It calculates total duration, checks for errors, and queries SQLite to find the historical average duration of the category baseline. 
+**Implementation**:
+Located in `tracestory_sdk/client.py`. The `TraceStory` class provides an `.ingest()` method.
+It uses Python's standard `urllib.request` module. 
 
-Next, the trace is routed to a domain dashboard using keyword parsing and LLM fallbacks. If the trace is abnormal, `backend/services/rca.py` runs incident checks. Spans are scored based on failure statuses (+100), latency share (up to +50), error attributes (+20), and leaf node positions (+10). The highest-scoring span is designated as the root cause. 
+**Why no third-party runtime dependencies?**
+By relying only on Python's standard-library modules like `urllib` and `json`, the SDK has no third-party runtime dependencies. Developers can install and use it in their apps without risking dependency conflicts with libraries like `requests` or `httpx`.
 
-The backend then queries Groq's LLaMA model, sending it details of the root cause span and trace timings to generate a 1-2 sentence plain-English explanation. If Groq is rate-limited or offline, the system falls back to a rule-based parser. 
+**Direct HTTP vs SDK**:
+Direct HTTP requires the developer to format the JSON, manage headers, and handle HTTP response codes. The SDK wraps this into a simple method call and converts HTTP 422 validation errors into readable Python `TraceStoryError` exceptions.
 
-These summaries and classification categories are cached in the database. The React frontend pulls data from `/api/traces` and `/api/incidents` to render domain-specific views, timeline Gantt charts, metrics aggregates, and detailed root-cause explanation cards."
+---
+
+## PART 13 — SECURITY
+
+### Current Implementation
+*   **Environment Variables**: `GROQ_API_KEY` and `DATABASE_URL` are strictly stored in `.env` or Render environment settings, never hardcoded.
+*   **CORS Configuration**: The backend restricts cross-origin requests using `FRONTEND_ORIGIN` in `main.py`.
+*   **Input Validation**: Pydantic validates the structure, types, and constraints of incoming request data before business logic and database operations.
+
+### Future Improvements / Currently Not Implemented
+*   Authentication / JWT / API Keys for ingestion endpoints.
+*   Role-Based Access Control (RBAC) for the dashboard.
+*   Rate limiting / Throttling on the API.
+
+---
+
+## PART 14 — ERROR HANDLING & RELIABILITY ⭐⭐
+
+| Problem | Detection | Handling | Result |
+| :--- | :--- | :--- | :--- |
+| **Invalid Trace Payload** | Pydantic model validation failure during POST. | Backend immediately rejects the request. | Returns HTTP 422 Unprocessable Entity with exact missing fields. |
+| **LLM Failure / Timeout** | `try...except` block catches Groq API timeout (2.0s limit) or rate limit. | Invokes `generate_fallback_summary` local python logic. | App returns a deterministic text string; user flow is uninterrupted. |
+| **Duplicate Spans** | `existing = db.query(Span).filter...` detects identical `span_id`. | Skips inserting the span and continues loop. | Trace is ingested safely without primary key integrity crashes. |
+
+---
+
+## PART 15 — PERFORMANCE
+
+### Current Performance Decisions
+*   **Deterministic RCA**: RCA scoring uses simple O(N) loops over the span list, operating in milliseconds, rather than waiting seconds for an LLM to "think".
+*   **LLM Timeouts**: The Groq client is configured with a strict `timeout=2.0` to ensure synchronous HTTP ingestion doesn't hang indefinitely if the AI provider is slow.
+*   **Database Indexing**: The `trace_id` column on the `spans` table is indexed (`index=True` in `models.py`) to ensure fetching a specific trace's spans remains fast as the table grows.
+
+### Future Performance Improvements (Not Implemented)
+*   Batching trace insertions.
+*   Moving AI summary generation to asynchronous background workers (e.g., Celery).
+*   Implementing Redis caching for trace views.
+
+---
+
+## PART 16 — SCALABILITY ⭐⭐⭐
+
+### Current Implementation Scale
+TraceStory currently processes requests synchronously. When a trace is ingested, it is written to PostgreSQL, and the LLM API is called before returning the 200 OK response. This works perfectly for moderate prototyping workloads.
+
+### Proposed Scaling Architecture (Future / If receiving 1 Million Traces)
+If TraceStory were deployed at massive scale, the current architecture would bottleneck on synchronous ingestion and LLM generation. At much larger scale, I would consider introducing a durable queue and background workers. These are FUTURE improvements and NOT currently implemented:
+1.  **Asynchronous Ingestion (Queues)**: Replace synchronous database writes with a durable ingestion queue (like Kafka or RabbitMQ). The `/api/ingest` endpoint would simply drop the payload on the queue and instantly return 200 OK.
+2.  **Background Workers**: Deploy separate consumer worker services (like Celery) to pull traces from the queue, write them to PostgreSQL, and asynchronously call the Groq LLM.
+3.  **Database Evolution**: Migrate from PostgreSQL to a columnar datastore like ClickHouse, which is optimized for time-series observability data and massive append-only workloads.
+4.  **Horizontal Backend Scaling**: Deploy multiple instances of the FastAPI backend behind a Load Balancer.
+
+---
+
+## PART 17 — DEPLOYMENT & DEVOPS ⭐⭐⭐
+
+TraceStory is deployed on **Render** using Infrastructure as Code (`render.yaml`).
+
+**Architecture**:
+*   `tracestory-frontend`: Render Static Site. Build command: `npm install && npm run build`. Publishes the `./build` directory. Uses `REACT_APP_API_URL` to point to the backend.
+*   `tracestory-backend`: Render Python Web Service. Start command: `uvicorn backend.main:app --host 0.0.0.0 --port $PORT`. Connected to the database via `DATABASE_URL`.
+*   `tracestory-db-new`: Render PostgreSQL Free instance.
+
+**Environment Variables**:
+We use variables like `FRONTEND_ORIGIN` and `GROQ_API_KEY` so that secrets and environment-specific URLs are not hardcoded into the source code, allowing seamless transitions between local testing and production.
+
+---
+
+## PART 18 — PRODUCTION INCIDENT: RENDER DATABASE EXPIRATION ⭐⭐⭐
+
+### Situation
+The TraceStory production backend suddenly failed. The `tracestory-frontend` remained deployed, but API calls failed. 
+
+### Task
+I needed to diagnose the production outage, identify the root cause, and restore service without incurring infrastructure costs.
+
+### Action
+1. **Observation**: I checked the backend logs on Render and noticed database connection failures.
+2. **Investigation**: Inspecting the Render dashboard revealed that the original Render Free PostgreSQL database (`tracestory-db`) had expired after its free trial period and was suspended.
+3. **Resolution Strategy**: I could not upgrade to a paid plan. The solution was to provision a brand new free PostgreSQL instance and reconnect the backend.
+4. **Execution**: I updated the `render.yaml` Blueprint. I added a new database resource named `tracestory-db-new` (Region: Oregon, Plan: Free). I updated the backend's `DATABASE_URL` environment variable injection to pull the connection string from `tracestory-db-new`. Crucially, I removed the old `tracestory-db` from the YAML but intentionally did *not* delete it in the Render UI, preserving its grace period for potential data recovery.
+5. **Deployment**: I committed the `render.yaml` changes (Commit Hash: `3d651f7`) and pushed to `main`.
+
+### Result
+Render automatically synced the Blueprint, provisioned the new database, injected the new credentials into the backend, and redeployed. Service was restored. This was a production recovery/restoration without modifying application code.
+
+---
+
+## PART 19 — TESTING & DEBUGGING ⭐⭐⭐
+
+### Schema Validation Debugging
+*Problem*: Early custom trace payloads failed ingestion with a 422 error.
+*Lesson*: The backend Pydantic schema (`SpanInput`) is the absolute source of truth. Testing revealed that specific fields (`service_name`, `operation_name`, `duration_ms`, `status`) are strictly required. Missing fields instantly reject the payload. 
+
+### High-Latency RCA Test
+We tested the RCA engine using `trace-high-latency-001`. 
+*Data*: Total trace duration was `320,000 ms`. A single database span took `315,000 ms`.
+*Math*: $315,000 / 320,000 \approx 98.4\%$ latency share.
+*Result*: The deterministic engine correctly flagged this as an incident based on latency dominance, calculated its severity as HIGH (exceeding the high total latency threshold rules), and perfectly isolated the root cause with its RCA scoring without requiring LLM inference.
+
+---
+
+## PART 20 — DESIGN DECISIONS & TRADE-OFFS ⭐⭐⭐
+
+| Decision | Why | Trade-off | Alternative |
+| :--- | :--- | :--- | :--- |
+| **FastAPI** | Fast, async, built-in Pydantic validation. | Less "batteries-included" than Django. | Django, Flask. |
+| **PostgreSQL** | Robust concurrency for multiple external clients writing telemetry. | Harder to set up locally than SQLite. | SQLite (used initially, caused write locks). |
+| **Deterministic RCA** | Fast, cheap, and explainable scoring algorithm. | Requires manual tuning of threshold weights. | AI-only RCA (expensive, slow, hallucinates). |
+| **Render `render.yaml`** | Infrastructure as code; guarantees deployment reproducibility. | Tied to Render's specific syntax/ecosystem. | Manual UI configuration or Docker/Kubernetes. |
+| **No 3rd-party Dependency SDK** | Uses `urllib` to ensure clients have no version conflicts. | slightly more verbose connection code than `requests`. | using `requests` or `httpx` packages. |
+
+---
+
+## PART 21 — BUGS / PROBLEMS / FIXES ⭐⭐⭐
+
+### Problem 1: Database Locks during E2E testing
+* **Root Cause**: SQLite locks the database file when multiple processes try to write simultaneously.
+* **How I Debugged**: Tests failed intermittently with `database is locked`.
+* **Fix**: Migrated production to PostgreSQL which handles concurrent writes natively.
+
+### Problem 2: Payload 422 Rejections
+* **Root Cause**: Client payloads were sending `status: "failed"` instead of `status: "ERROR"`.
+* **Fix**: Added an explicit `@field_validator` on the Pydantic model to enforce case-insensitive exact matching for `['OK', 'ERROR', 'UNSET']`.
+* **Interview Lesson**: Always enforce strict data contracts at the API boundary.
+
+### Problem 3: Render Database Expiration Outage
+*(Detailed in Part 18)*. 
+* **Fix**: Re-provisioned via Infrastructure as Code (`render.yaml`).
+* **Interview Lesson**: Infrastructure should be declarative. Updating a YAML file safely orchestrated the creation of a DB and the secure passing of credentials to the backend.
+
+### Problem 4: The Paste Trace "Ghost Trace" Bug
+* **Root Cause**: The frontend template for Paste Trace generated a new unique `trace_id` but reused hardcoded `span_id`s. Because `span_id` is the primary key in the database, the backend's duplicate-span check silently skipped inserting the new spans. However, the AI summary was still generated synchronously from the in-memory payload, creating a "ghost trace": a TraceSummary row existed, but no actual spans existed for that trace in the database. This caused the Trace Details view to show 0 spans and 0 ms duration.
+* **Fix**: Updated `PasteTrace.js` to dynamically generate unique `span_id`s while using a `spanIdMap` to preserve the `parent_id` relationships (Commit `f777a0a`). Additionally, hardened `TraceDetail.js` with defensive error handling so an API response like `{"error": "Trace not found"}` is not parsed as a valid trace.
+* **Interview Lesson**: The primary root-cause fix was ensuring primary key uniqueness (`span_id`). Defensive frontend coding (TraceDetail) was secondary but necessary to handle edge cases gracefully.
+
+---
+
+## PART 22 — INTERVIEW QUESTIONS ⭐⭐⭐
+
+### Beginner
+*   **What is TraceStory?** An AI-powered distributed tracing platform that ingests JSON telemetry, finds bottlenecks, and generates plain-English diagnostic summaries.
+*   **What is a trace vs a span?** A trace is the full request lifecycle. A span is a single operation inside that request (like a DB query).
+
+### Backend / API
+*   **Explain the ingestion endpoint.** `POST /api/ingest` receives a JSON array of spans. FastAPI routes it. Pydantic validates the schema. Duplicate `span_id`s are skipped. Spans are saved to PostgreSQL via SQLAlchemy. Finally, synchronous calls run RCA scoring and Groq LLM summarization before returning the HTTP 200 response.
+*   **How does Pydantic validation work?** It acts as a strict typing boundary. If a payload sends a negative duration, Pydantic intercepts it before my code runs and returns a 422 error.
+
+### Database
+*   **Why PostgreSQL?** TraceStory is a central receiver for telemetry from multiple services. SQLite locked up during concurrent writes. PostgreSQL natively supports high concurrency.
+*   **Explain your schema.** We have `spans` (raw data), `trace_summaries` (AI output), and `incidents` (RCA findings). They are logically joined by `trace_id`.
+*   **Why is span_id unique?** `span_id` serves as the primary key because every execution operation across the entire platform must be uniquely identifiable. Reusing span IDs causes database insertion skips due to primary key collisions.
+*   **How does parent-child span mapping work?** A trace is a tree structure. The root span has `parent_id = null`. Every child span stores the `span_id` of its caller in its `parent_id` field. We recursively walk this map in the frontend to build the Gantt chart and in the backend to identify leaf nodes for RCA.
+
+### System Design / Architecture
+*   **Explain TraceStory's HLD.** SDK -> FastAPI Ingestion -> Validation -> PostgreSQL -> RCA Engine -> Groq LLM -> React Dashboard.
+*   **What happens with 1 million traces?** The current synchronous architecture would bottleneck. I would introduce a Kafka ingestion queue and background workers (Celery) to handle database writes and LLM calls asynchronously.
+
+### AI / LLM
+*   **Why not use an LLM for everything?** LLMs are slow, expensive, and hallucinate. I use a deterministic algorithm to actually *find* the root cause (fast, accurate), and only use the LLM to *explain* it.
+*   **What happens if Groq fails?** My backend catches the timeout exception and falls back to a deterministic string generator, ensuring the system remains functional.
+
+### Debugging
+*   **What was your hardest debugging issue?** The "Ghost Trace" bug. When testing the Paste Trace feature, the AI summary worked, but the UI showed 0 spans. I realized the template reused hardcoded `span_id`s, causing the DB to silently ignore them while the LLM successfully generated a summary from the in-memory payload.
+*   **How did you fix it?** I wrote a mapping function in React that generates unique `span_id`s on the fly while preserving the `parent_id` relationships before sending the payload.
+
+### Scalability & Limitations
+*   **What are the limitations of the current system?** Ingestion is synchronous, meaning the client waits for the database write and the Groq LLM API response. There is no authentication or rate limiting.
+*   **What would you change for production scale? / If you had another month?** I would decouple ingestion from processing. `/api/ingest` would drop payloads onto a Kafka queue and return 200 immediately. Background workers (Celery) would consume the queue, save to the DB, and call the LLM asynchronously. I would also add JWT authentication and RBAC.
+
+### DevOps
+*   **How did you deploy?** Using Render. I defined my React frontend, Python backend, and PostgreSQL DB entirely in a `render.yaml` Blueprint for reproducible Infrastructure as Code.
+*   **What happened when the database expired?** The backend crashed. I diagnosed the suspended DB in Render, updated `render.yaml` to provision a new free instance, and Render automatically re-wired the connection strings on deploy.
+*   **Why TraceStory instead of existing observability platforms?** TraceStory demonstrates how to extend a standard observability pipeline with deterministic RCA and AI. It's an exploration of combining telemetry with LLMs to automatically write incident post-mortems, not a replacement for mature enterprise tools like Datadog.
+
+---
+
+## PART 23 — RAPID REVISION SHEET
+
+### TraceStory — 5-Minute Interview Revision
+*   **Problem**: Distributed microservice logs are unreadable and hard to debug.
+*   **Solution**: Ingest traces, find bottlenecks deterministically, and explain them with AI.
+*   **Architecture**: Python/FastAPI (Backend), React (Frontend), PostgreSQL (Database), Groq (AI).
+*   **Data Flow**: SDK -> Pydantic Validation -> DB Save -> RCA Scoring -> LLM Summary -> React UI.
+*   **Database**: PostgreSQL. Tables: `spans`, `trace_summaries`, `incidents`.
+*   **Incident Detection**: Rule-based. Triggers on Errors, $\ge 70\%$ Latency Dominance, or $1.5\times$ historical category latency.
+*   **RCA**: Scores spans by Error status (+100), latency share, and leaf node position.
+*   **LLM**: Groq LLaMA only *explains* the deterministic findings. It does not calculate them.
+*   **Deployment**: Render (Static Site + Web Service + Managed PostgreSQL) via `render.yaml`.
+*   **Biggest challenge**: Differentiating between slow LLM generation and fast ingestion. Solved by separating core deterministic RCA from LLM generation.
+*   **Security answer**: Pydantic validation, CORS `FRONTEND_ORIGIN`, and environment variables (`GROQ_API_KEY`).
+*   **Scalability answer**: (Future) Add durable queue for asynchronous ingestion and ClickHouse for time-series storage. 
+
+*(End of Documentation)*

@@ -51,12 +51,12 @@ def get_incident_detail(trace_id: str, db: Session = Depends(get_db)):
             "explanation": incident.explanation
         }
     
-    # Try dynamic dynamic evaluation fallback for legacy traces
+    # Try dynamic evaluation fallback for legacy traces or non-incident traces
     spans = db.query(Span).filter(Span.trace_id == trace_id).all()
     if not spans:
-        return {"trace_id": trace_id, "incident": False}
+        return {"trace_id": trace_id, "incident": False, "performance_insight": None, "error": "Trace not found"}
         
-    from backend.services.rca import evaluate_incident
+    from backend.services.rca import evaluate_incident, generate_performance_insight
     new_incident = evaluate_incident(trace_id, spans, db)
     if new_incident:
         return {
@@ -78,4 +78,11 @@ def get_incident_detail(trace_id: str, db: Session = Depends(get_db)):
             "explanation": new_incident.explanation
         }
         
-    return {"trace_id": trace_id, "incident": False}
+    total_duration = sum(s.duration_ms for s in spans)
+    performance_insight = generate_performance_insight(spans, total_duration)
+
+    return {
+        "trace_id": trace_id,
+        "incident": False,
+        "performance_insight": performance_insight
+    }

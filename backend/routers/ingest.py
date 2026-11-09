@@ -1,9 +1,12 @@
+import logging
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from backend.database import get_db
 from backend.models import Span, TraceSummary
 from pydantic import BaseModel, Field, field_validator
 from typing import List, Optional, Dict, Any
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -67,29 +70,39 @@ def ingest_spans(payload: IngestRequest, db: Session = Depends(get_db)):
     db.commit()
 
     # Automatically generate trace summary and evaluate incident
-    try:
-        trace_id = payload.spans[0].trace_id if payload.spans else None
-        if trace_id:
+    trace_id = payload.spans[0].trace_id if payload.spans else None
+    if trace_id:
+        # Step 1: Trace summary generation
+        try:
             existing_summary = db.query(TraceSummary).filter(TraceSummary.trace_id == trace_id).first()
             if not existing_summary:
-                from backend.services.summarizer import generate_summary
-                summary_text = generate_summary(payload.spans)
-                db_summary = TraceSummary(
-                    trace_id=trace_id,
-                    summary=summary_text,
-                    root_service=payload.spans[0].service_name,
-                    total_duration_ms=sum(s.duration_ms for s in payload.spans),
-                    has_error=str(any(s.status == "ERROR" for s in payload.spans)),
-                    category=category
-                )
-                db.add(db_summary)
-                db.commit()
-            
-            # Evaluate and store incident details if abnormal
-            from backend.services.rca import evaluate_incident
-            evaluate_incident(trace_id, payload.spans, db)
-    except Exception as e:
-        print(f"Error generating summary or incident during ingestion: {e}")
+                all_spans = db.query(Span).filter(Span.trace_id == trace_id).all()
+                if all_spans:
+                    from backend.services.summarizer import generate_summary
+                    summary_text = generate_summary(all_spans)
+                    db_summary = TraceSummary(
+                        trace_id=trace_id,
+                        summary=summary_text,
+                        root_service=all_spans[0].service_name,
+                        total_duration_ms=sum(s.duration_ms for s in all_spans),
+                        has_error=str(any(s.status == "ERROR" for s in all_spans)),
+                        category=category
+                    )
+                    db.add(db_summary)
+                    db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error(f"Error generating summary during ingestion for trace {trace_id}: {e}", exc_info=True)
+
+        # Step 2: Incident evaluation
+        try:
+            all_spans = db.query(Span).filter(Span.trace_id == trace_id).all()
+            if all_spans:
+                from backend.services.rca import evaluate_incident
+                evaluate_incident(trace_id, all_spans, db)
+        except Exception as e:
+            db.rollback()
+            logger.error(f"Error evaluating incident during ingestion for trace {trace_id}: {e}", exc_info=True)
 
     return {"message": f"{len(payload.spans)} spans ingested successfully", "category": category}
 
@@ -121,27 +134,37 @@ def ingest_paste(payload: IngestRequest, db: Session = Depends(get_db)):
     db.commit()
 
     # Automatically generate trace summary and evaluate incident
-    try:
-        if trace_id:
+    if trace_id:
+        # Step 1: Trace summary generation
+        try:
             existing_summary = db.query(TraceSummary).filter(TraceSummary.trace_id == trace_id).first()
             if not existing_summary:
-                from backend.services.summarizer import generate_summary
-                summary_text = generate_summary(payload.spans)
-                db_summary = TraceSummary(
-                    trace_id=trace_id,
-                    summary=summary_text,
-                    root_service=payload.spans[0].service_name,
-                    total_duration_ms=sum(s.duration_ms for s in payload.spans),
-                    has_error=str(any(s.status == "ERROR" for s in payload.spans)),
-                    category=category
-                )
-                db.add(db_summary)
-                db.commit()
-            
-            # Evaluate and store incident details if abnormal
-            from backend.services.rca import evaluate_incident
-            evaluate_incident(trace_id, payload.spans, db)
-    except Exception as e:
-        print(f"Error generating summary or incident during ingestion: {e}")
+                all_spans = db.query(Span).filter(Span.trace_id == trace_id).all()
+                if all_spans:
+                    from backend.services.summarizer import generate_summary
+                    summary_text = generate_summary(all_spans)
+                    db_summary = TraceSummary(
+                        trace_id=trace_id,
+                        summary=summary_text,
+                        root_service=all_spans[0].service_name,
+                        total_duration_ms=sum(s.duration_ms for s in all_spans),
+                        has_error=str(any(s.status == "ERROR" for s in all_spans)),
+                        category=category
+                    )
+                    db.add(db_summary)
+                    db.commit()
+        except Exception as e:
+            db.rollback()
+            logger.error(f"Error generating summary during paste ingestion for trace {trace_id}: {e}", exc_info=True)
+
+        # Step 2: Incident evaluation
+        try:
+            all_spans = db.query(Span).filter(Span.trace_id == trace_id).all()
+            if all_spans:
+                from backend.services.rca import evaluate_incident
+                evaluate_incident(trace_id, all_spans, db)
+        except Exception as e:
+            db.rollback()
+            logger.error(f"Error evaluating incident during paste ingestion for trace {trace_id}: {e}", exc_info=True)
 
     return {"trace_id": trace_id, "message": f"{len(payload.spans)} spans ingested", "category": category}
