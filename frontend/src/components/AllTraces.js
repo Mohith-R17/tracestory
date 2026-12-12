@@ -1,17 +1,18 @@
 import React from 'react';
 import MetricCard from './MetricCard';
+import ProcessingBadge from './ProcessingBadge';
 import { Layers, AlertCircle, Clock, Activity, Inbox, Search } from 'lucide-react';
 
-export default function AllTraces({ 
-  traces, 
-  filteredTraces, 
-  filter, 
-  setFilter, 
+export default function AllTraces({
+  traces,
+  filteredTraces,
+  filter,
+  setFilter,
   onSelectTrace,
   title = "All Traces",
   description = "Overview of all telemetry data ingested into the system."
 }) {
-  
+
   // Calculate metrics
   const totalTraces = traces.length;
   const errorRate = totalTraces === 0 ? "0.0" : ((traces.filter(t => t.has_error).length / totalTraces) * 100).toFixed(1);
@@ -101,7 +102,7 @@ export default function AllTraces({
               ))}
             </div>
           </div>
-          
+
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '600px' }}>
               <thead>
@@ -129,9 +130,9 @@ export default function AllTraces({
                   </tr>
                 ) : (
                   filteredTraces.map((t) => (
-                    <tr 
-                      key={t.trace_id} 
-                      style={{ 
+                    <tr
+                      key={t.trace_id}
+                      style={{
                         borderBottom: '1px solid #242424',
                         transition: 'background-color 0.15s ease'
                       }}
@@ -177,6 +178,7 @@ export default function AllTraces({
                           }}>
                             {t.has_error ? "ERROR" : "OK"}
                           </span>
+                          {t.processing && <ProcessingBadge data={t.processing} />}
                           {t.incident && (
                             <span style={{
                               padding: '2px 6px',

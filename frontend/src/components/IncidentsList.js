@@ -1,24 +1,26 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { AlertTriangle, Inbox } from 'lucide-react';
-import { API } from '../App';
+import { API } from '../api/client';
 
-export default function IncidentsList({ onSelectTrace }) {
+export default function IncidentsList({ onSelectTrace, refreshKey }) {
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    axios.get(`${API}/incidents`)
+    const controller = new AbortController();
+    axios.get(`${API}/incidents`, { signal: controller.signal })
       .then(res => {
-        setIncidents(res.data || []);
+        if (!controller.signal.aborted) setIncidents(res.data || []);
       })
       .catch(err => {
         console.error("Error fetching incidents:", err);
       })
       .finally(() => {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       });
-  }, []);
+    return () => controller.abort();
+  }, [refreshKey]);
 
   const getSeverityStyle = (severity) => {
     switch (severity) {
@@ -122,7 +124,7 @@ export default function IncidentsList({ onSelectTrace }) {
               Behavior Incidents ({incidents.length})
             </h3>
           </div>
-          
+
           <div style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left', minWidth: '600px' }}>
               <thead>
@@ -139,10 +141,10 @@ export default function IncidentsList({ onSelectTrace }) {
                 {incidents.map((inc) => {
                   const severityStyle = getSeverityStyle(inc.severity);
                   return (
-                    <tr 
-                      key={inc.trace_id} 
+                    <tr
+                      key={inc.trace_id}
                       onClick={() => onSelectTrace(inc.trace_id)}
-                      style={{ 
+                      style={{
                         borderBottom: '1px solid #242424',
                         cursor: 'pointer',
                         transition: 'background-color 0.15s ease'

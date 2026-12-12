@@ -1,7 +1,9 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { X, Clock, AlertCircle, AlertTriangle, CheckCircle2, LayoutTemplate, Cpu } from 'lucide-react';
-import { API } from '../App';
+import { API } from '../api/client';
+import useProcessingStatus from '../hooks/useProcessingStatus';
+import ProcessingBadge from './ProcessingBadge';
 
 export default function TraceDetail({ traceId, onClose }) {
   const [traceData, setTraceData] = useState(null);
@@ -12,56 +14,32 @@ export default function TraceDetail({ traceId, onClose }) {
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [loadingIncident, setLoadingIncident] = useState(true);
 
+  const processing = useProcessingStatus(traceId ? `/traces/${encodeURIComponent(traceId)}/processing` : null);
   useEffect(() => {
-    if (!traceId) return;
-    setLoading(true);
-    setLoadingSummary(true);
-    setLoadingIncident(true);
-    setSummary(null);
-    setIncidentData(null);
-    setIncidentError(null);
+    if (!traceId) return undefined;
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
+    const id = encodeURIComponent(traceId);
+    setTraceData(null); setSummary(null); setIncidentData(null); setIncidentError(null);
+    setLoading(true); setLoadingSummary(true); setLoadingIncident(true);
+    axios.get(`${API}/traces/${id}`, options)
+      .then(res => { if (!controller.signal.aborted) setTraceData(res.data); })
+      .catch(() => { if (!controller.signal.aborted) setTraceData({ error: 'Unable to load trace.' }); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    axios.get(`${API}/summary/${id}`, options)
+      .then(res => { if (!controller.signal.aborted) setSummary(res.data.error ? { error: res.data.error } : res.data.summary); })
+      .catch(() => { if (!controller.signal.aborted) setSummary({ error: 'Unable to load summary.' }); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingSummary(false); });
+    axios.get(`${API}/incidents/${id}`, options)
+      .then(res => { if (!controller.signal.aborted) {
+        setIncidentData(res.data); setIncidentError(res.data.error || null);
+      } })
+      .catch(() => { if (!controller.signal.aborted) setIncidentError('Unable to load RCA analysis.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoadingIncident(false); });
+    return () => controller.abort();
+  }, [traceId, processing.data?.analysis_revision, processing.data?.enrichment_state]);
 
-    axios.get(`${API}/traces/${traceId}`)
-      .then(res => setTraceData(res.data))
-      .catch(err => console.error("Error fetching trace:", err))
-      .finally(() => setLoading(false));
 
-    axios.get(`${API}/summary/${traceId}`)
-      .then(res => {
-        if (res.data && res.data.error) {
-          setSummary({ error: res.data.error });
-        } else if (res.data && res.data.summary) {
-          setSummary(res.data.summary);
-        } else {
-          setSummary(null);
-        }
-      })
-      .catch(err => {
-        console.error("Error fetching summary:", err);
-        setSummary({ error: "Failed to retrieve trace summary due to a network or server error." });
-      })
-      .finally(() => setLoadingSummary(false));
-
-    axios.get(`${API}/incidents/${traceId}`)
-      .then(res => {
-        if (res.data && res.data.error && !res.data.performance_insight && !res.data.incident) {
-          setIncidentError(res.data.error);
-          setIncidentData(null);
-        } else if (res.data) {
-          setIncidentData(res.data);
-          setIncidentError(null);
-        } else {
-          setIncidentData(null);
-          setIncidentError(null);
-        }
-      })
-      .catch(err => {
-        console.error("Error fetching incident:", err);
-        setIncidentError("RCA analysis unavailable due to a network or server error.");
-        setIncidentData(null);
-      })
-      .finally(() => setLoadingIncident(false));
-  }, [traceId]);
 
   if (!traceId) return null;
 
@@ -90,7 +68,7 @@ export default function TraceDetail({ traceId, onClose }) {
 
   return (
     <>
-      <div 
+      <div
         style={{
           position: 'fixed',
           top: 0, left: 0, right: 0, bottom: 0,
@@ -131,7 +109,7 @@ export default function TraceDetail({ traceId, onClose }) {
               {traceId}
             </div>
           </div>
-          <button 
+          <button
             onClick={onClose}
             style={{
               background: 'transparent', border: 'none', color: '#6b7280', cursor: 'pointer',
@@ -175,6 +153,9 @@ export default function TraceDetail({ traceId, onClose }) {
                 </div>
               </div>
 
+              {processing.data && <ProcessingBadge data={processing.data} />}
+              {processing.error && <div role="alert">{processing.error}</div>}
+              {processing.stopped && <button onClick={processing.retry}>Refresh processing status</button>}
               {/* Incident / RCA / Performance Analysis Section */}
               {loadingIncident ? (
                 <div style={{
@@ -213,8 +194,8 @@ export default function TraceDetail({ traceId, onClose }) {
                 <div style={{
                   background: 'rgba(239, 68, 68, 0.02)',
                   border: `1px solid ${
-                    incidentData.severity === 'CRITICAL' || incidentData.severity === 'HIGH' 
-                      ? 'rgba(239, 68, 68, 0.25)' 
+                    incidentData.severity === 'CRITICAL' || incidentData.severity === 'HIGH'
+                      ? 'rgba(239, 68, 68, 0.25)'
                       : 'rgba(245, 158, 11, 0.25)'
                   }`,
                   borderRadius: '8px',
@@ -270,7 +251,7 @@ export default function TraceDetail({ traceId, onClose }) {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
                           <span style={{ color: '#9ca3af' }}>STATUS</span>
-                          <span style={{ 
+                          <span style={{
                             color: incidentData.evidence.status === 'ERROR' ? '#ef4444' : '#22c55e',
                             fontWeight: '700'
                           }}>{incidentData.evidence.status}</span>
@@ -293,7 +274,7 @@ export default function TraceDetail({ traceId, onClose }) {
 
                   {incidentData.explanation && (
                     <div>
-                      <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>AI RCA Explanation</div>
+                      <div style={{ color: '#6b7280', fontSize: '10px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '6px' }}>{processing.data?.explanation_source === 'fallback' ? 'Rule-Based RCA Explanation' : 'AI RCA Explanation'}</div>
                       <div style={{
                         background: '#0e0e0e',
                         border: '1px solid #242424',
@@ -309,7 +290,7 @@ export default function TraceDetail({ traceId, onClose }) {
                     </div>
                   )}
                 </div>
-              ) : (incidentData ? !incidentData.incident : (!hasError && activeInsight)) ? (
+              ) : (incidentData ? !incidentData.incident && !incidentData.pending : (!hasError && activeInsight)) ? (
                 /* State: No Incident Detected (Healthy Trace / Performance Insight) */
                 <div style={{
                   background: 'rgba(34, 197, 94, 0.02)',
@@ -368,7 +349,7 @@ export default function TraceDetail({ traceId, onClose }) {
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                           <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px' }}>
                             <span style={{ color: '#9ca3af' }}>STATUS</span>
-                            <span style={{ 
+                            <span style={{
                               color: activeInsight.status === 'ERROR' ? '#ef4444' : '#22c55e',
                               fontWeight: '700'
                             }}>{activeInsight.status}</span>
@@ -446,14 +427,14 @@ export default function TraceDetail({ traceId, onClose }) {
               <h3 style={{ color: '#f5f5f5', fontSize: '14px', fontWeight: '700', textTransform: 'uppercase', letterSpacing: '0.5px', marginBottom: '14px', borderBottom: '1px solid #242424', paddingBottom: '8px' }}>
                 Trace Spans Execution
               </h3>
-              
+
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                 {spans.map((span, i) => {
                   const isError = span.status === 'ERROR';
                   return (
-                    <div key={span.span_id || i} style={{ 
-                      background: '#121212', 
-                      border: '1px solid #242424', 
+                    <div key={span.span_id || i} style={{
+                      background: '#121212',
+                      border: '1px solid #242424',
                       borderRadius: '8px',
                       padding: '12px 16px',
                       position: 'relative',
@@ -477,10 +458,10 @@ export default function TraceDetail({ traceId, onClose }) {
 
                       {/* Timeline Duration visualizer */}
                       <div style={{ background: '#0B0B0B', borderRadius: '4px', height: '6px', overflow: 'hidden', marginTop: '8px' }}>
-                        <div style={{ 
-                          height: '100%', 
-                          borderRadius: '4px', 
-                          width: `${(span.duration_ms / maxSpanDuration) * 100}%`,
+                        <div style={{
+                          height: '100%',
+                          borderRadius: '4px',
+                          width: `${maxSpanDuration > 0 ? (span.duration_ms / maxSpanDuration) * 100 : 0}%`,
                           background: isError ? '#ef4444' : '#3b82f6',
                           transition: 'width 0.4s cubic-bezier(0.16, 1, 0.3, 1)'
                         }} />

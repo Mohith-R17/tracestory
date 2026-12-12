@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { GitCompare, Clock, AlertCircle, CheckCircle2, RefreshCw } from 'lucide-react';
-import { API } from '../App';
+import { API } from '../api/client';
 
 export default function CompareView({ traces }) {
   const [slotA, setSlotA] = useState(null);
@@ -21,6 +21,8 @@ export default function CompareView({ traces }) {
       return;
     }
 
+    const controller = new AbortController();
+    const options = { signal: controller.signal };
     const runComparison = async () => {
       try {
         setLoading(true);
@@ -28,10 +30,15 @@ export default function CompareView({ traces }) {
 
         // Fetch summaries for both slots
         const [resA, resB] = await Promise.all([
-          axios.get(`${API}/summary/${slotA}`),
-          axios.get(`${API}/summary/${slotB}`)
+          axios.get(`${API}/summary/${encodeURIComponent(slotA)}`, options),
+          axios.get(`${API}/summary/${encodeURIComponent(slotB)}`, options)
         ]);
 
+        if (controller.signal.aborted) return;
+        if (resA.data.pending || resB.data.pending) {
+          setComparison('A trace is still processing. Reselect it after processing completes.');
+          return;
+        }
         setSummaryA(resA.data.summary || 'No summary available.');
         setSummaryB(resB.data.summary || 'No summary available.');
 
@@ -39,19 +46,22 @@ export default function CompareView({ traces }) {
         const resCmp = await axios.post(`${API}/compare`, {
           trace_id_a: slotA,
           trace_id_b: slotB
-        });
+        }, options);
 
+        if (controller.signal.aborted) return;
         setComparison(resCmp.data.comparison || 'No difference analysis generated.');
       } catch (err) {
+        if (controller.signal.aborted) return;
         console.error("Comparison failed:", err);
         setComparison('Failed to generate trace comparison. Please check server log.');
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     };
 
     runComparison();
-  }, [slotA, slotB]);
+    return () => controller.abort();
+  }, [slotA, slotB, traceA?.processing?.updated_at, traceB?.processing?.updated_at]);
 
   return (
     <div style={{ paddingBottom: '40px' }}>
@@ -89,7 +99,7 @@ export default function CompareView({ traces }) {
               <GitCompare size={14} />
               {slot.label}
             </div>
-            
+
             {!slot.trace ? (
               <div style={{ color: '#6b7280', fontSize: '14px', textAlign: 'center', padding: '40px 0' }}>
                 Select a trace from the index below
@@ -109,9 +119,9 @@ export default function CompareView({ traces }) {
                   </div>
                   <div>
                     <div style={{ color: '#6b7280', fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '2px' }}>Status</div>
-                    <div style={{ 
-                      color: slot.trace.has_error ? '#ef4444' : '#22c55e', 
-                      fontSize: '14px', 
+                    <div style={{
+                      color: slot.trace.has_error ? '#ef4444' : '#22c55e',
+                      fontSize: '14px',
                       fontWeight: '700',
                       display: 'flex',
                       alignItems: 'center',
@@ -122,7 +132,7 @@ export default function CompareView({ traces }) {
                     </div>
                   </div>
                 </div>
-                
+
                 {slot.summary && (
                   <div style={{ borderTop: '1px solid #242424', paddingTop: '16px' }}>
                     <div style={{ color: '#9ca3af', fontSize: '12px', fontWeight: '600', marginBottom: '6px' }}>AI Profile Summary</div>
@@ -188,8 +198,8 @@ export default function CompareView({ traces }) {
                 </tr>
               ) : (
                 traces.map((t) => (
-                  <tr 
-                    key={t.trace_id} 
+                  <tr
+                    key={t.trace_id}
                     style={{ borderBottom: '1px solid #242424' }}
                     onMouseOver={(e) => { e.currentTarget.style.backgroundColor = 'rgba(255, 255, 255, 0.01)'; }}
                     onMouseOut={(e) => { e.currentTarget.style.backgroundColor = 'transparent'; }}
@@ -209,14 +219,14 @@ export default function CompareView({ traces }) {
                       }}>{t.has_error ? 'ERROR' : 'OK'}</span>
                     </td>
                     <td style={{ padding: '12px 20px', textAlign: 'center' }}>
-                      <button 
-                        onClick={() => setSlotA(t.trace_id)} 
-                        style={{ 
-                          padding: '4px 12px', 
-                          background: slotA === t.trace_id ? '#3b82f6' : 'transparent', 
-                          color: slotA === t.trace_id ? '#fff' : '#9ca3af', 
-                          border: `1px solid ${slotA === t.trace_id ? '#3b82f6' : '#242424'}`, 
-                          borderRadius: '6px', 
+                      <button
+                        onClick={() => setSlotA(t.trace_id)}
+                        style={{
+                          padding: '4px 12px',
+                          background: slotA === t.trace_id ? '#3b82f6' : 'transparent',
+                          color: slotA === t.trace_id ? '#fff' : '#9ca3af',
+                          border: `1px solid ${slotA === t.trace_id ? '#3b82f6' : '#242424'}`,
+                          borderRadius: '6px',
                           cursor: 'pointer',
                           fontSize: '12px',
                           fontWeight: '600',
@@ -227,14 +237,14 @@ export default function CompareView({ traces }) {
                       </button>
                     </td>
                     <td style={{ padding: '12px 20px', textAlign: 'center' }}>
-                      <button 
-                        onClick={() => setSlotB(t.trace_id)} 
-                        style={{ 
-                          padding: '4px 12px', 
-                          background: slotB === t.trace_id ? '#a855f7' : 'transparent', 
-                          color: slotB === t.trace_id ? '#fff' : '#9ca3af', 
-                          border: `1px solid ${slotB === t.trace_id ? '#a855f7' : '#242424'}`, 
-                          borderRadius: '6px', 
+                      <button
+                        onClick={() => setSlotB(t.trace_id)}
+                        style={{
+                          padding: '4px 12px',
+                          background: slotB === t.trace_id ? '#a855f7' : 'transparent',
+                          color: slotB === t.trace_id ? '#fff' : '#9ca3af',
+                          border: `1px solid ${slotB === t.trace_id ? '#a855f7' : '#242424'}`,
+                          borderRadius: '6px',
                           cursor: 'pointer',
                           fontSize: '12px',
                           fontWeight: '600',
@@ -251,7 +261,7 @@ export default function CompareView({ traces }) {
           </table>
         </div>
       </div>
-      
+
       <style>{`
         @keyframes spin {
           from { transform: rotate(0deg); }

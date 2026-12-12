@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 import './App.css';
 
+import { processingTerminal } from "./hooks/useProcessingStatus";
 import Sidebar from "./components/Sidebar";
 import TopBar from "./components/TopBar";
 import PasteTrace from "./components/PasteTrace";
@@ -10,7 +11,8 @@ import CompareView from "./components/CompareView";
 import TraceDetail from "./components/TraceDetail";
 import IncidentsList from "./components/IncidentsList";
 
-export const API = process.env.REACT_APP_API_URL || "http://127.0.0.1:8000/api";
+import { API } from "./api/client";
+export { API } from "./api/client";
 
 export default function App() {
   const [currentView, setCurrentView] = useState("paste");
@@ -19,29 +21,40 @@ export default function App() {
   const [filter, setFilter] = useState("ALL");
   const [selectedTraceId, setSelectedTraceId] = useState(null);
 
-  const fetchTraces = async () => {
+  const requestGeneration = useRef(0);
+  const fetchTraces = useCallback(async () => {
+    const generation = ++requestGeneration.current;
     try {
       const res = await axios.get(`${API}/traces`);
-      setTraces(res.data);
+      if (generation === requestGeneration.current) setTraces(res.data);
     } catch (err) {
       console.error("Failed to fetch traces:", err);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchTraces();
-  }, [currentView]);
+    return () => { requestGeneration.current += 1; };
+  }, [currentView, fetchTraces]);
+
+  const pollCount = useRef(0);
+  useEffect(() => { pollCount.current = 0; }, [currentView]);
+  useEffect(() => {
+    if (!traces.some(trace => trace.processing && !processingTerminal(trace.processing)) || pollCount.current >= 120) return undefined;
+    const timer = setTimeout(() => { pollCount.current += 1; fetchTraces(); }, 1500);
+    return () => clearTimeout(timer);
+  }, [traces, fetchTraces]);
 
   const filteredTraces = traces.filter((t) => {
     if (filter === "ERROR" && !t.has_error) return false;
     if (filter === "OK" && t.has_error) return false;
-    
+
     if (searchQuery) {
       const q = searchQuery.toLowerCase().trim();
       const traceIdMatch = t.trace_id.toLowerCase().includes(q);
       const serviceMatch = t.services.some(s => s.toLowerCase().includes(q));
-      const categoryMatch = t.category.toLowerCase().includes(q);
-      
+      const categoryMatch = (t.category || "general").toLowerCase().includes(q);
+
       if (!traceIdMatch && !serviceMatch && !categoryMatch) {
         return false;
       }
@@ -53,82 +66,83 @@ export default function App() {
     switch (currentView) {
       case "paste":
         return (
-          <PasteTrace 
-            onIngestSuccess={fetchTraces} 
-            onSelectTrace={setSelectedTraceId} 
+          <PasteTrace
+            onIngestSuccess={fetchTraces}
+            onSelectTrace={setSelectedTraceId}
           />
         );
       case "all":
         return (
-          <AllTraces 
-            traces={traces} 
-            filteredTraces={filteredTraces} 
-            filter={filter} 
-            setFilter={setFilter} 
-            onSelectTrace={setSelectedTraceId} 
+          <AllTraces
+            traces={traces}
+            filteredTraces={filteredTraces}
+            filter={filter}
+            setFilter={setFilter}
+            onSelectTrace={setSelectedTraceId}
           />
         );
       case "incidents":
         return (
-          <IncidentsList 
-            onSelectTrace={setSelectedTraceId} 
+          <IncidentsList
+            refreshKey={traces.map(t => t.processing?.updated_at || t.trace_id).join()}
+            onSelectTrace={setSelectedTraceId}
           />
         );
       case "banking":
         return (
-          <AllTraces 
-            title="Banking Dashboard" 
+          <AllTraces
+            title="Banking Dashboard"
             description="Monitor transaction and banking service traces"
-            traces={traces.filter(t => t.category === "banking")} 
-            filteredTraces={filteredTraces.filter(t => t.category === "banking")} 
-            filter={filter} 
-            setFilter={setFilter} 
-            onSelectTrace={setSelectedTraceId} 
+            traces={traces.filter(t => t.category === "banking")}
+            filteredTraces={filteredTraces.filter(t => t.category === "banking")}
+            filter={filter}
+            setFilter={setFilter}
+            onSelectTrace={setSelectedTraceId}
           />
         );
       case "food":
         return (
-          <AllTraces 
-            title="Food Delivery Dashboard" 
+          <AllTraces
+            title="Food Delivery Dashboard"
             description="Monitor ordering, restaurant and delivery workflows"
-            traces={traces.filter(t => t.category === "food")} 
-            filteredTraces={filteredTraces.filter(t => t.category === "food")} 
-            filter={filter} 
-            setFilter={setFilter} 
-            onSelectTrace={setSelectedTraceId} 
+            traces={traces.filter(t => t.category === "food")}
+            filteredTraces={filteredTraces.filter(t => t.category === "food")}
+            filter={filter}
+            setFilter={setFilter}
+            onSelectTrace={setSelectedTraceId}
           />
         );
       case "retail":
         return (
-          <AllTraces 
-            title="Retail Dashboard" 
+          <AllTraces
+            title="Retail Dashboard"
             description="Monitor shopping, inventory and payment workflows"
-            traces={traces.filter(t => t.category === "retail")} 
-            filteredTraces={filteredTraces.filter(t => t.category === "retail")} 
-            filter={filter} 
-            setFilter={setFilter} 
-            onSelectTrace={setSelectedTraceId} 
+            traces={traces.filter(t => t.category === "retail")}
+            filteredTraces={filteredTraces.filter(t => t.category === "retail")}
+            filter={filter}
+            setFilter={setFilter}
+            onSelectTrace={setSelectedTraceId}
           />
         );
       case "general":
         return (
-          <AllTraces 
-            title="General Dashboard" 
+          <AllTraces
+            title="General Dashboard"
             description="Monitor uncategorized and miscellaneous traces"
-            traces={traces.filter(t => t.category === "general")} 
-            filteredTraces={filteredTraces.filter(t => t.category === "general")} 
-            filter={filter} 
-            setFilter={setFilter} 
-            onSelectTrace={setSelectedTraceId} 
+            traces={traces.filter(t => t.category === "general")}
+            filteredTraces={filteredTraces.filter(t => t.category === "general")}
+            filter={filter}
+            setFilter={setFilter}
+            onSelectTrace={setSelectedTraceId}
           />
         );
       case "compare":
         return <CompareView traces={traces} />;
       default:
         return (
-          <PasteTrace 
-            onIngestSuccess={fetchTraces} 
-            onSelectTrace={setSelectedTraceId} 
+          <PasteTrace
+            onIngestSuccess={fetchTraces}
+            onSelectTrace={setSelectedTraceId}
           />
         );
     }
@@ -143,7 +157,7 @@ export default function App() {
           {renderContent()}
         </div>
       </div>
-      
+
       {selectedTraceId && (
         <TraceDetail traceId={selectedTraceId} onClose={() => setSelectedTraceId(null)} />
       )}

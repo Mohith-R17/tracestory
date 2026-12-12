@@ -1,17 +1,19 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { UploadCloud, CheckCircle2, AlertCircle, Code, Eye, RefreshCw } from 'lucide-react';
-import { API } from '../App';
+import { API } from '../api/client';
+import useProcessingStatus from '../hooks/useProcessingStatus';
+import ProcessingBadge from './ProcessingBadge';
 
 // Safe error formatter to prevent React child object crash
 function formatError(err) {
   if (!err) return "An unknown error occurred.";
   if (typeof err === "string") return err;
-  
+
   if (err.response && err.response.data) {
     const data = err.response.data;
     if (typeof data === "string") return data;
-    
+
     if (data.detail) {
       if (Array.isArray(data.detail)) {
         return data.detail
@@ -31,7 +33,7 @@ function formatError(err) {
     }
     return JSON.stringify(data);
   }
-  
+
   if (err.message) return err.message;
   return JSON.stringify(err);
 }
@@ -67,6 +69,11 @@ const EXAMPLES = {
 };
 
 export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
+  const [ingestionId, setIngestionId] = useState(null);
+  const processing = useProcessingStatus(ingestionId ? `/ingestions/${encodeURIComponent(ingestionId)}` : null);
+  useEffect(() => {
+    if (processing.data && onIngestSuccess) onIngestSuccess();
+  }, [processing.data, onIngestSuccess]);
   const [jsonInput, setJsonInput] = useState('');
   const [status, setStatus] = useState(null);
   const [loading, setLoading] = useState(false);
@@ -76,23 +83,23 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
     const template = JSON.parse(JSON.stringify(EXAMPLES[key]));
     // Dynamically assign unique trace ID to spans
     const uniqueId = `req-${key}-${Math.floor(Math.random() * 1000000)}`;
-    
+
     // Map old span IDs to new span IDs to preserve parent_id relationships
     const spanIdMap = {};
-    
+
     template.spans.forEach((s) => {
       s.trace_id = uniqueId;
       const newSpanId = `${s.span_id}-${Math.floor(Math.random() * 1000000)}`;
       spanIdMap[s.span_id] = newSpanId;
       s.span_id = newSpanId;
     });
-    
+
     template.spans.forEach(s => {
       if (s.parent_id && spanIdMap[s.parent_id]) {
         s.parent_id = spanIdMap[s.parent_id];
       }
     });
-    
+
     setJsonInput(JSON.stringify(template, null, 2));
     setStatus(null);
   };
@@ -100,11 +107,12 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
   const handleIngest = async () => {
     try {
       setLoading(true);
+      setIngestionId(null);
       setStatus(null);
       setLastIngested(null);
-      
+
       const parsed = JSON.parse(jsonInput);
-      
+
       // Support both wrapped { spans: [...] } and raw [...] arrays
       let payload;
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed) && parsed.spans) {
@@ -115,25 +123,28 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
         payload = { spans: [parsed] };
       }
 
-      const res = await axios.post(`${API}/ingest/paste`, payload);
-      
+      payload.completed_trace_ids = [...new Set(payload.spans.map(span => span.trace_id))];
+      const idempotencyKey = window.crypto?.randomUUID?.() || `paste-${Date.now()}-${Math.random()}`;
+      const res = await axios.post(`${API}/v2/ingest`, payload, { headers: { 'Idempotency-Key': idempotencyKey } });
+      setIngestionId(res.data.ingestion_id);
+
       const trace_id = res.data.trace_id || (payload.spans[0] ? payload.spans[0].trace_id : null);
-      const category = res.data.category || "general";
+      const category = res.data.category || "Pending";
       const span_count = payload.spans.length;
       const duration = payload.spans.reduce((sum, s) => sum + (s.duration_ms || 0), 0);
       const has_error = payload.spans.some(s => s.status === "ERROR");
-      
-      setLastIngested({ 
-        trace_id, 
-        category, 
-        span_count, 
-        duration, 
-        status: has_error ? "ERROR" : "OK" 
+
+      setLastIngested({
+        trace_id,
+        category,
+        span_count,
+        duration,
+        status: has_error ? "ERROR" : "OK"
       });
-      
-      setStatus({ type: 'success', message: `Ingested ${payload.spans.length} spans successfully.` });
+
+      setStatus({ type: 'success', message: `Accepted ${payload.spans.length} spans for processing.` });
       setJsonInput('');
-      
+
       if (onIngestSuccess) {
         onIngestSuccess(); // Updates trace list count in parent
       }
@@ -147,6 +158,13 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
 
   return (
     <div style={{ maxWidth: '900px', margin: '0 auto', paddingBottom: '40px' }}>
+      {ingestionId && <div style={{ marginBottom: '16px' }}>
+        {processing.data?.traces?.length ? processing.data.traces.map(trace =>
+          <div key={trace.trace_id}><ProcessingBadge data={trace} /></div>) : <ProcessingBadge data={{ status: 'ACCEPTED' }} />}
+        {processing.error && <span role="alert">{processing.error}</span>}
+        {processing.stopped && <button onClick={processing.retry}>Refresh status</button>}
+        {processing.data?.error_message && <span role="alert">{processing.data.error_message}</span>}
+      </div>}
       <div style={{ marginBottom: '28px' }}>
         <h2 style={{ color: '#f5f5f5', margin: '0 0 6px 0', fontSize: '26px', fontWeight: '700', letterSpacing: '-0.5px' }}>Paste Trace</h2>
         <p style={{ color: '#9ca3af', margin: 0, fontSize: '15px', lineHeight: '1.5' }}>
@@ -174,7 +192,7 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
               <CheckCircle2 size={24} color="#22c55e" />
             </div>
             <div>
-              <div style={{ color: '#f5f5f5', fontWeight: '600', fontSize: '15px' }}>Trace Ingested & Classified</div>
+              <div style={{ color: '#f5f5f5', fontWeight: '600', fontSize: '15px' }}>Trace Accepted</div>
               <div style={{ display: 'flex', gap: '16px', flexWrap: 'wrap', marginTop: '6px', fontSize: '13px', color: '#9ca3af' }}>
                 <span>ID: <span style={{ fontFamily: 'monospace', color: '#f5f5f5' }}>{lastIngested.trace_id.slice(0, 8)}...</span></span>
                 <span style={{ color: '#242424' }}>|</span>
@@ -275,9 +293,9 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
           <div style={{ flex: 1, paddingRight: '16px' }}>
             {status && (
-              <div style={{ 
-                display: 'inline-flex', 
-                alignItems: 'center', 
+              <div style={{
+                display: 'inline-flex',
+                alignItems: 'center',
                 gap: '8px',
                 color: status.type === 'error' ? '#ef4444' : '#22c55e',
                 background: status.type === 'error' ? 'rgba(239, 68, 68, 0.04)' : 'rgba(34, 197, 94, 0.04)',
@@ -292,7 +310,7 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
               </div>
             )}
           </div>
-          
+
           <button
             onClick={handleIngest}
             disabled={loading || !jsonInput.trim()}
@@ -324,7 +342,7 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
           </button>
         </div>
       </div>
-      
+
       <style>{`
         @keyframes spin {
           from { transform: rotate(0deg); }
