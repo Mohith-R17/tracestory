@@ -61,3 +61,25 @@ test('usable fallback keeps polling while enrichment is pending', async () => {
   await act(async () => { jest.advanceTimersByTime(10000); });
   expect(api.get).toHaveBeenCalledTimes(calls);
 });
+
+test('never-resolving status requests still exhaust a bounded polling deadline', async () => {
+  api.get.mockImplementation(() => new Promise(() => {}));
+  const { result } = renderHook(() => useProcessingStatus('/hung', { intervalMs: 10, maxPolls: 2, requestTimeoutMs: 25 }));
+  await act(async () => { jest.advanceTimersByTime(25); });
+  await act(async () => { jest.advanceTimersByTime(10); });
+  await act(async () => { jest.advanceTimersByTime(25); });
+  expect(result.current.stopped).toBe(true);
+  expect(result.current.error).toMatch(/temporarily unavailable/);
+});
+
+test('a newer revision hint restarts a terminal trace query', async () => {
+  api.get.mockResolvedValue({ data: complete });
+  const { result, rerender } = renderHook(({ revision }) => useProcessingStatus('/trace', { revisionHint: revision }), { initialProps: { revision: 1 } });
+  await flush();
+  expect(result.current.stopped).toBe(true);
+  api.get.mockResolvedValue({ data: { status: 'ACCEPTED', data_revision: 2, analysis_revision: 1 } });
+  rerender({ revision: 2 });
+  await flush();
+  expect(result.current.data.data_revision).toBe(2);
+  expect(result.current.stopped).toBe(false);
+});

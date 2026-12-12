@@ -4,8 +4,9 @@ import { X, Clock, AlertCircle, AlertTriangle, CheckCircle2, LayoutTemplate, Cpu
 import { API } from '../api/client';
 import useProcessingStatus from '../hooks/useProcessingStatus';
 import ProcessingBadge from './ProcessingBadge';
+import IncidentEvidence from './IncidentEvidence';
 
-export default function TraceDetail({ traceId, onClose }) {
+export default function TraceDetail({ traceId, onClose, expectedRevision, generationHint }) {
   const [traceData, setTraceData] = useState(null);
   const [summary, setSummary] = useState(null);
   const [incidentData, setIncidentData] = useState(null);
@@ -14,7 +15,7 @@ export default function TraceDetail({ traceId, onClose }) {
   const [loadingSummary, setLoadingSummary] = useState(true);
   const [loadingIncident, setLoadingIncident] = useState(true);
 
-  const processing = useProcessingStatus(traceId ? `/traces/${encodeURIComponent(traceId)}/processing` : null);
+  const processing = useProcessingStatus(traceId ? `/traces/${encodeURIComponent(traceId)}/processing` : null, { revisionHint: `${expectedRevision}:${generationHint}` });
   useEffect(() => {
     if (!traceId) return undefined;
     const controller = new AbortController();
@@ -37,7 +38,7 @@ export default function TraceDetail({ traceId, onClose }) {
       .catch(() => { if (!controller.signal.aborted) setIncidentError('Unable to load RCA analysis.'); })
       .finally(() => { if (!controller.signal.aborted) setLoadingIncident(false); });
     return () => controller.abort();
-  }, [traceId, processing.data?.analysis_revision, processing.data?.enrichment_state]);
+  }, [traceId, processing.data?.data_revision, processing.data?.analysis_revision, processing.data?.enrichment_generation, processing.data?.enrichment_state]);
 
 
 
@@ -45,7 +46,8 @@ export default function TraceDetail({ traceId, onClose }) {
 
   const spans = traceData?.spans || [];
   const maxSpanDuration = spans.length > 0 ? Math.max(...spans.map(s => s.duration_ms)) : 1;
-  const totalDuration = spans.reduce((sum, s) => sum + s.duration_ms, 0);
+  const durationsValid = spans.every(s => Number.isFinite(s.duration_ms));
+  const totalDuration = spans.reduce((sum, s) => sum + (Number.isFinite(s.duration_ms) ? s.duration_ms : 0), 0);
   const hasError = spans.some(s => s.status === 'ERROR');
 
   const slowestSpan = spans.length > 0
@@ -55,7 +57,7 @@ export default function TraceDetail({ traceId, onClose }) {
     ? parseFloat(((slowestSpan.duration_ms / totalDuration) * 100).toFixed(1))
     : 0;
 
-  const fallbackInsight = slowestSpan ? {
+  const fallbackInsight = slowestSpan && durationsValid ? {
     service_name: slowestSpan.service_name,
     operation_name: slowestSpan.operation_name,
     duration_ms: slowestSpan.duration_ms,
@@ -134,7 +136,7 @@ export default function TraceDetail({ traceId, onClose }) {
                   <div style={{ color: '#6b7280', fontSize: '11px', fontWeight: '700', marginBottom: '4px', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Total Duration</div>
                   <div style={{ color: '#f5f5f5', fontSize: '18px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', fontFamily: '"JetBrains Mono", Consolas, monospace' }}>
                     <Clock size={14} color="#3b82f6" />
-                    {totalDuration.toFixed(2)} ms
+                    {durationsValid ? `${totalDuration.toFixed(2)} ms` : 'Invalid stored duration'}
                   </div>
                 </div>
                 <div style={{ flex: 1, background: '#121212', padding: '14px 16px', borderRadius: '8px', border: '1px solid #242424' }}>
@@ -154,6 +156,7 @@ export default function TraceDetail({ traceId, onClose }) {
               </div>
 
               {processing.data && <ProcessingBadge data={processing.data} />}
+              {incidentData?.historical_incident && <IncidentEvidence incident={incidentData.historical_incident} />}
               {processing.error && <div role="alert">{processing.error}</div>}
               {processing.stopped && <button onClick={processing.retry}>Refresh processing status</button>}
               {/* Incident / RCA / Performance Analysis Section */}
@@ -452,7 +455,7 @@ export default function TraceDetail({ traceId, onClose }) {
                           <div style={{ color: '#6b7280', fontSize: '12px', marginTop: '2px' }}>{span.service_name}</div>
                         </div>
                         <div style={{ color: '#cbd5e1', fontSize: '13px', fontWeight: '600', fontFamily: '"JetBrains Mono", Consolas, monospace' }}>
-                          {span.duration_ms.toFixed(1)} ms
+                          {Number.isFinite(span.duration_ms) ? span.duration_ms.toFixed(1) : 'Invalid duration'} ms
                         </div>
                       </div>
 

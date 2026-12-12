@@ -1,3 +1,4 @@
+import IncidentEvidence from './IncidentEvidence';
 import React from 'react';
 import MetricCard from './MetricCard';
 import ProcessingBadge from './ProcessingBadge';
@@ -16,8 +17,9 @@ export default function AllTraces({
   // Calculate metrics
   const totalTraces = traces.length;
   const errorRate = totalTraces === 0 ? "0.0" : ((traces.filter(t => t.has_error).length / totalTraces) * 100).toFixed(1);
-  const avgDuration = totalTraces === 0 ? "0.0" : (traces.reduce((sum, t) => sum + t.total_duration_ms, 0) / totalTraces).toFixed(1);
-  const maxDuration = totalTraces === 0 ? "0.0" : Math.max(...traces.map(t => t.total_duration_ms)).toFixed(1);
+  const validDurations = traces.map(trace => trace.total_duration_ms).filter(Number.isFinite);
+  const avgDuration = validDurations.length ? (validDurations.reduce((sum, value) => sum + value, 0) / validDurations.length).toFixed(1) : "0.0";
+  const maxDuration = validDurations.length ? Math.max(...validDurations).toFixed(1) : "0.0";
 
   return (
     <div style={{ paddingBottom: '40px' }}>
@@ -163,7 +165,7 @@ export default function AllTraces({
                         {t.span_count}
                       </td>
                       <td style={{ padding: '14px 24px', color: '#cbd5e1', fontSize: '13px', fontFamily: '"JetBrains Mono", Consolas, monospace' }}>
-                        {t.total_duration_ms.toFixed(1)} ms
+                        {Number.isFinite(t.total_duration_ms) ? t.total_duration_ms.toFixed(1) : 'Invalid duration'} ms
                       </td>
                       <td style={{ padding: '14px 24px' }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -178,6 +180,7 @@ export default function AllTraces({
                           }}>
                             {t.has_error ? "ERROR" : "OK"}
                           </span>
+                          {t.historical_incident && <IncidentEvidence incident={t.historical_incident} />}
                           {t.processing && <ProcessingBadge data={t.processing} />}
                           {t.incident && (
                             <span style={{

@@ -131,8 +131,8 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
       const trace_id = res.data.trace_id || (payload.spans[0] ? payload.spans[0].trace_id : null);
       const category = res.data.category || "Pending";
       const span_count = payload.spans.length;
-      const duration = payload.spans.reduce((sum, s) => sum + (s.duration_ms || 0), 0);
-      const has_error = payload.spans.some(s => s.status === "ERROR");
+      const duration = payload.spans.reduce((sum, s) => sum + (Number.isFinite(Number(s.duration_ms)) ? Number(s.duration_ms) : 0), 0);
+      const has_error = payload.spans.some(s => String(s.status).toUpperCase() === "ERROR");
 
       setLastIngested({
         trace_id,
@@ -149,7 +149,7 @@ export default function PasteTrace({ onIngestSuccess, onSelectTrace }) {
         onIngestSuccess(); // Updates trace list count in parent
       }
     } catch (err) {
-      console.error(err);
+      console.error("Request failed", err?.response?.status);
       setStatus({ type: 'error', message: formatError(err) });
     } finally {
       setLoading(false);

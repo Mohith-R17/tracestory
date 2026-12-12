@@ -1,3 +1,4 @@
+import IncidentEvidence from './IncidentEvidence';
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
 import { AlertTriangle, Inbox } from 'lucide-react';
@@ -14,7 +15,7 @@ export default function IncidentsList({ onSelectTrace, refreshKey }) {
         if (!controller.signal.aborted) setIncidents(res.data || []);
       })
       .catch(err => {
-        console.error("Error fetching incidents:", err);
+        console.error("Error fetching incidents:", err?.response?.status);
       })
       .finally(() => {
         if (!controller.signal.aborted) setLoading(false);
@@ -161,7 +162,7 @@ export default function IncidentsList({ onSelectTrace, refreshKey }) {
                           letterSpacing: '0.5px',
                           ...severityStyle
                         }}>
-                          {inc.severity}
+                          {inc.stale ? `Historical ${inc.severity}` : inc.severity}
                         </span>
                       </td>
                       <td style={{ padding: '14px 24px', color: '#3b82f6', fontFamily: '"JetBrains Mono", Consolas, monospace', fontSize: '13px', fontWeight: '600' }}>
@@ -169,6 +170,7 @@ export default function IncidentsList({ onSelectTrace, refreshKey }) {
                       </td>
                       <td style={{ padding: '14px 24px', color: '#f5f5f5', fontSize: '14px', fontWeight: '500' }}>
                         {inc.title}
+                        <IncidentEvidence incident={inc} />
                       </td>
                       <td style={{ padding: '14px 24px', color: '#cbd5e1', fontSize: '13px' }}>
                         <div style={{ color: '#e5e7eb', fontWeight: '600' }}>
@@ -179,7 +181,7 @@ export default function IncidentsList({ onSelectTrace, refreshKey }) {
                         </div>
                       </td>
                       <td style={{ padding: '14px 24px', color: '#cbd5e1', fontSize: '13px', fontFamily: '"JetBrains Mono", Consolas, monospace' }}>
-                        {inc.duration_ms.toFixed(1)} ms
+                        {Number.isFinite(inc.duration_ms) ? inc.duration_ms.toFixed(1) : 'Invalid duration'} ms
                       </td>
                       <td style={{ padding: '14px 24px', color: '#6b7280', fontSize: '12px' }}>
                         {formatDate(inc.created_at)}

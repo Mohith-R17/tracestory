@@ -52,7 +52,7 @@ export default function CompareView({ traces }) {
         setComparison(resCmp.data.comparison || 'No difference analysis generated.');
       } catch (err) {
         if (controller.signal.aborted) return;
-        console.error("Comparison failed:", err);
+        console.error("Comparison failed:", err?.response?.status);
         setComparison('Failed to generate trace comparison. Please check server log.');
       } finally {
         if (!controller.signal.aborted) setLoading(false);
@@ -114,7 +114,7 @@ export default function CompareView({ traces }) {
                     <div style={{ color: '#6b7280', fontSize: '11px', fontWeight: '700', textTransform: 'uppercase', marginBottom: '2px' }}>Duration</div>
                     <div style={{ color: '#f5f5f5', fontSize: '16px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '4px', fontFamily: '"JetBrains Mono", Consolas, monospace' }}>
                       <Clock size={14} color="#3b82f6" />
-                      {slot.trace.total_duration_ms.toFixed(1)} ms
+                      {Number.isFinite(slot.trace.total_duration_ms) ? slot.trace.total_duration_ms.toFixed(1) : 'Invalid duration'} ms
                     </div>
                   </div>
                   <div>
@@ -208,7 +208,7 @@ export default function CompareView({ traces }) {
                       {t.trace_id.slice(0, 8)}...
                     </td>
                     <td style={{ padding: '12px 20px', color: '#cbd5e1', fontSize: '13px', fontFamily: '"JetBrains Mono", Consolas, monospace' }}>
-                      {t.total_duration_ms.toFixed(1)} ms
+                      {Number.isFinite(t.total_duration_ms) ? t.total_duration_ms.toFixed(1) : 'Invalid duration'} ms
                     </td>
                     <td style={{ padding: '12px 20px' }}>
                       <span style={{
