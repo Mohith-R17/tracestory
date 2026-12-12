@@ -20,7 +20,7 @@ TraceStory solves this problem by:
 
 ## Problem Statement
 
-In microservices architectures, user actions trigger a chain of internal service calls (e.g. `api-gateway` ──► `auth-service` ──► `payment-service` ──► `database-service`). 
+In microservices architectures, user actions trigger a chain of internal service calls (e.g. `api-gateway` ──► `auth-service` ──► `payment-service` ──► `database-service`).
 If the overall request takes 2 seconds or crashes:
 *   **Logs are siloed**: Each service writes its own logs, making cross-boundary timelines hard to reconstruct.
 *   **JSON is unreadable**: A raw distributed trace payload is a verbose, deeply nested list of timestamps and IDs.
@@ -244,3 +244,18 @@ Run the complete test suite (E2E integration, RCA scoring rules, and SDK mocks):
 ```
 *   The repository includes a `render.yaml` Blueprint for automated backend and database provisioning.
 *   See [docs/deployment.md](docs/deployment.md) for step-by-step instructions on Render/Vercel production setups.
+
+
+## Asynchronous architecture upgrade
+
+The repository now includes a backward-compatible v2 ingestion pipeline with PostgreSQL
+request/revision tracking, transactional outbox, Redis/Celery workers, deterministic fallback
+persistence, optional Groq enrichment, and React processing-status polling. Kafka is not used.
+
+Start with [deployment and migrations](docs/deployment.md), [architecture and recovery](docs/async-architecture.md),
+[HTTP integration](docs/integration.md), and [SDK usage](docs/sdk.md). Existing databases require
+an explicitly reviewed additive Alembic upgrade; importing the application no longer changes
+the schema. The implementation does not push or deploy itself.
+
+See the [implementation report](docs/implementation-report.md) for the full changed-file inventory,
+updated source tree, verified test counts, and integration limitations.

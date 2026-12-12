@@ -99,3 +99,34 @@ To prevent unnecessary network calls, the SDK validates basic parameters before 
 *   Each span must contain all required tracing keys: `trace_id`, `span_id`, `service_name`, `operation_name`, `duration_ms`, and `status`.
 
 Failure to meet these client-side validations raises standard Python `TypeError` or `ValueError` exceptions immediately.
+
+## Asynchronous submission and bounded polling (SDK 0.2)
+
+The original TraceStory(base_url).send_trace(spans) method remains synchronous and compatible.
+The constructor additionally accepts a positive timeout (default 15 seconds). The package now
+has pyproject.toml metadata, so the editable-install instruction above is supported.
+
+```python
+from tracestory_sdk import TraceStory
+
+client = TraceStory("http://localhost:8000", timeout=10)
+accepted = client.submit_trace(
+    spans,
+    idempotency_key="retain-this-key-across-network-retries",
+    completed_trace_ids=["trace-1"],
+)
+request_status = client.get_ingestion(accepted["ingestion_id"])
+finished = client.wait_for_ingestion(accepted["ingestion_id"], timeout=120, interval=1)
+trace_status = client.get_processing("trace-1")
+```
+
+submit_trace() returns durable acceptance, not completed processing. completed_trace_ids is
+optional; omit it for partial span batches. If no key is provided, the SDK generates one for
+that call. Supply and retain a key yourself when retrying after an ambiguous network failure.
+No automatic transport retries are hidden in the SDK.
+
+wait_for_ingestion returns on COMPLETED or FAILED and raises TimeoutError when its bounded
+polling deadline is exhausted. Each polling HTTP request is limited to the remaining budget.
+Request completion means deterministic analysis/fallback is available for the submitted
+revisions; optional Groq enrichment can continue. Use get_processing to inspect enrichment,
+source, revision, partial-trace status, and failures. The SDK never accesses PostgreSQL or Redis.

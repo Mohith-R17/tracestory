@@ -165,3 +165,51 @@ try:
 except Exception as e:
     print(f"Error: {e}")
 ```
+
+## Version 2 durable asynchronous ingestion
+
+All legacy routes remain available. POST /api/ingest and POST /api/ingest/paste still finish
+processing synchronously and retain their existing success keys. Use POST /api/v2/ingest for
+nonblocking acceptance; do not reinterpret legacy 200 responses as 202 responses.
+
+```http
+POST /api/v2/ingest
+Content-Type: application/json
+Idempotency-Key: stable-client-generated-key
+```
+
+```json
+{"spans":[{"span_id":"span-1","trace_id":"trace-1","service_name":"payment-service","operation_name":"charge","duration_ms":250,"status":"OK"}],"completed_trace_ids":["trace-1"]}
+```
+
+```json
+{"ingestion_id":"generated-id","trace_ids":["trace-1"],"status":"ACCEPTED","status_url":"/api/ingestions/generated-id"}
+```
+
+The HTTP status is 202. Omit completed_trace_ids for fragmented streaming traces; the assembly
+inactivity/max-window policy then applies. Root-span arrival alone does not close a trace.
+Multiple trace IDs and identical duplicate spans are supported. Span IDs remain globally
+unique. Changed content under an existing ID or reused key with different content returns
+409. Invalid/empty input returns 422; oversized wire bodies return 413.
+
+GET /api/ingestions/{ingestion_id} returns request status, timestamps, trace_ids, error_message,
+and traces containing processing metadata. The request completes once deterministic analysis
+covers its target revisions; Groq may still be running. GET /api/traces/{trace_id}/processing
+returns independent stage states, data_revision, analysis_revision, analysis_outcome,
+explanation_source, summary_source, enrichment_state, is_partial, and sanitized failure details.
+Unknown request/processing records return 404. PostgreSQL is the source of these statuses.
+
+A usable fallback counts as completed output. Continue polling enrichment_state if AI completion
+matters; stop on COMPLETED/FAILED and bound the client polling budget. An enrichment failure
+leaves deterministic RCA and fallback text intact. Completed healthy traces return performance
+insights and do not require an incident record.
+
+GET /api/traces adds optional processing metadata. Summary and incident reads for managed,
+pending revisions report pending instead of executing AI in a read request. Managed summary
+regeneration retains the current summary while durably scheduling replacement work and returns
+pending=true alongside the preserved summary key. Trace comparison remains available and
+reports pending if either selected managed trace has not finished deterministic analysis.
+
+See [architecture and recovery](async-architecture.md) and [deployment](deployment.md) for
+limits, retry budgets, migrations, and worker startup. Old trace records without processing
+metadata remain readable through the legacy fallback paths.
