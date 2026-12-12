@@ -6,7 +6,19 @@ down_revision = None
 branch_labels = depends_on = None
 
 def upgrade():
-    tables = set(sa.inspect(op.get_bind()).get_table_names())
+    inspector = sa.inspect(op.get_bind())
+    tables = set(inspector.get_table_names())
+    required = {
+        "spans": ({"span_id", "trace_id", "parent_id", "service_name", "operation_name", "duration_ms", "status", "attributes", "category", "created_at"}, "span_id"),
+        "trace_summaries": ({"trace_id", "summary", "root_service", "total_duration_ms", "has_error", "category", "created_at"}, "trace_id"),
+        "incidents": ({"trace_id", "severity", "title", "root_cause_span_id", "root_cause_service", "root_cause_operation", "reason", "duration_ms", "status", "latency_percentage", "explanation", "created_at"}, "trace_id"),
+    }
+    for name, (columns, key) in required.items():
+        if name in tables:
+            actual = {column["name"] for column in inspector.get_columns(name)}
+            primary = inspector.get_pk_constraint(name).get("constrained_columns", [])
+            if not columns <= actual or primary != [key]:
+                raise RuntimeError("Legacy schema preflight failed for " + name + "; review schema drift before adoption")
     if 'spans' not in tables:
         op.create_table('spans',
             sa.Column('span_id', sa.String(), nullable=False, primary_key=True),

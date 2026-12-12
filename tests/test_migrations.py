@@ -5,6 +5,7 @@ import os
 from uuid import uuid4
 import pytest
 from sqlalchemy.engine import make_url
+from conftest import verified_test_postgres_url
 
 
 @pytest.fixture(params=["sqlite"] + (["postgresql"] if os.getenv("TEST_POSTGRES_URL") else []))
@@ -14,9 +15,7 @@ def migration_engine(tmp_path, request):
         yield engine
         engine.dispose()
         return
-    url = make_url(os.environ["TEST_POSTGRES_URL"])
-    if url.host != "127.0.0.1" or not (url.database or "").startswith("tracestory_test_") or (url.port or 5432) < 55000:
-        raise RuntimeError("Refusing migrations outside a dedicated local test database")
+    url = verified_test_postgres_url(os.environ["TEST_POSTGRES_URL"])
     schema = "migration_test_" + uuid4().hex
     base = create_engine(url)
     with base.begin() as connection:
@@ -59,3 +58,12 @@ def test_adopts_existing_schema_without_deleting_rows(migration_engine):
         command.upgrade(config, "head")
         assert connection.execute(text("SELECT summary FROM trace_summaries WHERE trace_id='legacy'")).scalar() == "keep me"
     engine.dispose()
+
+
+def test_adoption_refuses_incomplete_legacy_schema(migration_engine):
+    config = Config("alembic.ini")
+    with migration_engine.begin() as connection:
+        connection.execute(text("CREATE TABLE spans (span_id VARCHAR PRIMARY KEY)"))
+        config.attributes["connection"] = connection
+        with pytest.raises(RuntimeError, match="Legacy schema preflight"):
+            command.upgrade(config, "head")

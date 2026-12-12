@@ -5,13 +5,18 @@ from backend.messaging.outbox import enqueue, utcnow
 from backend.services.rca import detect_incident, calculate_rca, calculate_severity, generate_performance_insight
 from backend.services.explanations import fallback_explanation
 from backend.services.summarizer import generate_fallback_summary
+from backend.services.numeric import validated_total
+from backend.services.classification import rule_category
 
 
 def refresh_requests(db, trace_id):
-    ids = [row.ingestion_id for row in db.query(IngestionTrace).filter_by(trace_id=trace_id)]
+    trace_ids = [trace_id] if isinstance(trace_id, str) else trace_id
+    ids = [row[0] for row in db.query(IngestionTrace.ingestion_id).join(IngestionRequest,
+        IngestionRequest.ingestion_id == IngestionTrace.ingestion_id).filter(IngestionTrace.trace_id.in_(trace_ids),
+        IngestionRequest.status != "COMPLETED").distinct()]
     db.flush()
     for request in db.query(IngestionRequest).filter(IngestionRequest.ingestion_id.in_(ids)).order_by(IngestionRequest.ingestion_id).with_for_update():
-        pairs = db.query(IngestionTrace, TraceProcessing).join(TraceProcessing, IngestionTrace.trace_id == TraceProcessing.trace_id).filter(IngestionTrace.ingestion_id == request.ingestion_id).all()
+        pairs = db.query(IngestionTrace, TraceProcessing).join(TraceProcessing, IngestionTrace.trace_id == TraceProcessing.trace_id).filter(IngestionTrace.ingestion_id == request.ingestion_id).populate_existing().all()
         if any(s.ingestion_state == "FAILED" and s.analysis_revision < link.target_revision for link, s in pairs):
             request.status, request.error_message = "FAILED", "Trace processing failed; inspect per-trace status"
             request.completed_at = utcnow()
@@ -28,8 +33,10 @@ def analyze(db, state):
     spans = db.query(Span).filter_by(trace_id=state.trace_id).order_by(Span.created_at, Span.span_id).all()
     if not spans:
         raise ValueError("Trace contains no persisted spans")
-    total = sum(s.duration_ms for s in spans)
-    category = spans[0].category or "general"
+    total = validated_total(spans)
+    category = state.category_override or rule_category(spans, honor_explicit=False)[0]
+    for span in spans:
+        span.category = category
     summary = db.get(TraceSummary, state.trace_id)
     if summary is None:
         summary = TraceSummary(trace_id=state.trace_id)
@@ -59,6 +66,7 @@ def analyze(db, state):
         incident.duration_ms, incident.status = candidate["duration_ms"], candidate["status"]
         incident.latency_percentage = candidate["latency_percentage"]
         incident.explanation = fallback_explanation(candidate)
+        incident.analysis_revision = state.data_revision
     elif incident is not None:
         db.delete(incident)
     state.analysis_revision = state.data_revision
@@ -68,7 +76,7 @@ def analyze(db, state):
     state.is_partial = False
     state.failed_stage = state.error_message = None
     state.updated_at = utcnow()
-    enqueue(db, "explanation", state.trace_id, state.data_revision)
+    enqueue(db, "explanation", state.trace_id, state.data_revision, extra={"generation": state.enrichment_generation})
     db.flush()
     refresh_requests(db, state.trace_id)
 

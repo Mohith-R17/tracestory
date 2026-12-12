@@ -1,7 +1,7 @@
 import json
 from typing import Any
 from pydantic import BaseModel, Field, field_validator, model_validator
-from backend.config import MAX_BATCH_SPANS, MAX_ATTRIBUTE_BYTES, MAX_PAYLOAD_BYTES
+from backend.config import MAX_BATCH_SPANS, MAX_ATTRIBUTE_BYTES, MAX_PAYLOAD_BYTES, MAX_SPAN_DURATION_MS
 
 
 class SpanInput(BaseModel):
@@ -10,7 +10,7 @@ class SpanInput(BaseModel):
     parent_id: str | None = Field(default=None, max_length=256)
     service_name: str = Field(min_length=1, max_length=512)
     operation_name: str = Field(min_length=1, max_length=1024)
-    duration_ms: float = Field(ge=0, allow_inf_nan=False)
+    duration_ms: float = Field(ge=0, le=MAX_SPAN_DURATION_MS, allow_inf_nan=False)
     status: str
     attributes: dict[str, Any] | None = Field(default_factory=dict)
     category: str | None = Field(default="general", max_length=128)

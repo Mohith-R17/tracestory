@@ -2,6 +2,7 @@ import urllib.request
 import urllib.error
 import json
 import time
+import os
 from uuid import uuid4
 from urllib.parse import quote
 from typing import List, Dict, Any
@@ -14,13 +15,14 @@ class TraceStoryError(Exception):
         self.message = message
 
 class TraceStory:
-    def __init__(self, base_url: str, timeout: float = 15.0):
+    def __init__(self, base_url: str, timeout: float = 30.0, api_key: str | None = None):
         if not base_url:
             raise ValueError("base_url must be provided")
         # Strip trailing slash if present
         if timeout <= 0:
             raise ValueError("timeout must be positive")
         self.timeout = timeout
+        self.api_key = api_key if api_key is not None else os.getenv("TRACESTORY_API_KEY")
         self.base_url = base_url.rstrip("/")
         self.ingest_url = f"{self.base_url}/api/ingest"
 
@@ -87,7 +89,8 @@ class TraceStory:
 
     def _request(self, url, payload=None, headers=None, timeout=None):
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
-        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **(headers or {})})
+        access = {"Authorization": "Bearer " + self.api_key} if self.api_key else {}
+        req = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **access, **(headers or {})})
         try:
             with urllib.request.urlopen(req, timeout=self.timeout if timeout is None else timeout) as response:
                 response_body = response.read().decode("utf-8")
@@ -118,4 +121,4 @@ class TraceStory:
 
             raise TraceStoryError(status_code=e.code, message=message) from e
         except Exception as e:
-            raise ConnectionError(f"Failed to connect to TraceStory API: {e}") from e
+            raise ConnectionError(f"Failed to connect to TraceStory API ({type(e).__name__})") from e

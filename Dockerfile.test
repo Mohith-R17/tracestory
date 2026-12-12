@@ -1,0 +1,9 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY requirements.txt requirements-dev.txt ./
+RUN pip install --no-cache-dir -r requirements-dev.txt
+COPY backend ./backend
+COPY tracestory_sdk ./tracestory_sdk
+COPY migrations ./migrations
+COPY tests ./tests
+COPY alembic.ini pytest.ini ./

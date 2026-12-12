@@ -7,7 +7,7 @@ class Span(Base):
 
     span_id = Column(String, primary_key=True)
     trace_id = Column(String, nullable=False, index=True)
-    parent_id = Column(String, nullable=True)
+    parent_id = Column(String, nullable=True, index=True)
     service_name = Column(String, nullable=False)
     operation_name = Column(String, nullable=False)
     duration_ms = Column(Float, nullable=False)
@@ -44,6 +44,7 @@ class Incident(Base):
     status = Column(String, nullable=False)
     latency_percentage = Column(Float, nullable=False)
     explanation = Column(Text, nullable=True)
+    analysis_revision = Column(Integer, nullable=False, default=0)
     created_at = Column(DateTime, default=func.now())
 
 
@@ -52,7 +53,7 @@ class IngestionRequest(Base):
     ingestion_id = Column(String, primary_key=True)
     idempotency_key = Column(String(256), unique=True, nullable=True)
     payload_hash = Column(String(64), nullable=False)
-    status = Column(String, nullable=False, default="ACCEPTED")
+    status = Column(String, nullable=False, default="ACCEPTED", index=True)
     trace_ids = Column(JSON, nullable=False)
     accepted_at = Column(DateTime, nullable=False)
     completed_at = Column(DateTime)
@@ -68,6 +69,9 @@ class TraceProcessing(Base):
     data_revision = Column(Integer, nullable=False, default=0)
     analysis_revision = Column(Integer, nullable=False, default=0)
     enrichment_generation = Column(Integer, nullable=False, default=0)
+    enrichment_revision = Column(Integer, nullable=False, default=0)
+    enrichment_completed_generation = Column(Integer, nullable=False, default=-1)
+    category_override = Column(String)
     ingestion_state = Column(String, nullable=False, default="ACCEPTED")
     rca_state = Column(String, nullable=False, default="PENDING")
     summary_state = Column(String, nullable=False, default="PENDING")
@@ -108,6 +112,11 @@ class OutboxEvent(Base):
     status = Column(String, nullable=False, default="PENDING", index=True)
     attempts = Column(Integer, nullable=False, default=0)
     execution_attempts = Column(Integer, nullable=False, default=0)
+    execution_starts = Column(Integer, nullable=False, default=0)
+    execution_failures = Column(Integer, nullable=False, default=0)
+    delivery_recoveries = Column(Integer, nullable=False, default=0)
+    last_started_at = Column(DateTime)
+    checkpoint = Column(JSON)
     next_attempt_at = Column(DateTime, nullable=False, index=True)
     claimed_until = Column(DateTime)
     claim_token = Column(String)
@@ -117,3 +126,17 @@ class OutboxEvent(Base):
     created_at = Column(DateTime, default=func.now())
     delivered_at = Column(DateTime)
     processed_at = Column(DateTime)
+
+
+class AccessBudget(Base):
+    __tablename__ = "access_budgets"
+    principal = Column(String, primary_key=True)
+    window_started_at = Column(DateTime, nullable=False)
+    requests = Column(Integer, nullable=False, default=0)
+
+
+class RequestLease(Base):
+    __tablename__ = "request_leases"
+    lease_id = Column(String, primary_key=True)
+    principal = Column(String, nullable=False, index=True)
+    expires_at = Column(DateTime, nullable=False, index=True)

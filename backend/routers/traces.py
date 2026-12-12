@@ -4,6 +4,8 @@ from backend.database import get_db
 from backend.models import Span, Incident, TraceProcessing
 from sqlalchemy import distinct
 from backend.services.processing import serialize
+from backend.services.incidents import incident_view
+from backend.services.numeric import validated_total, json_safe
 
 router = APIRouter()
 
@@ -14,7 +16,11 @@ def get_all_traces(db: Session = Depends(get_db)):
     for (trace_id,) in trace_ids:
         spans = db.query(Span).filter(Span.trace_id == trace_id).all()
         has_error = any(s.status == "ERROR" for s in spans)
-        total_duration = sum(s.duration_ms for s in spans)
+        data_error = None
+        try:
+            total_duration = validated_total(spans)
+        except ValueError:
+            total_duration, data_error = None, "Invalid stored duration; reanalysis requires data correction"
         services = list(set(s.service_name for s in spans))
         # Get category from first span
         category = spans[0].category if spans else "general"
@@ -24,10 +30,11 @@ def get_all_traces(db: Session = Depends(get_db)):
         incident_rec = db.query(Incident).filter(Incident.trace_id == trace_id).first()
         incident = False
         severity = None
-        if incident_rec:
+        historical = incident_view(incident_rec, state) if incident_rec else None
+        if incident_rec and historical["current"]:
             incident = True
             severity = incident_rec.severity
-        elif state is None:
+        elif state is None and data_error is None:
             # Dynamic fallback detection for legacy traces
             from backend.services.rca import detect_incident, calculate_rca, calculate_severity
             from backend.models import TraceSummary
@@ -53,9 +60,11 @@ def get_all_traces(db: Session = Depends(get_db)):
             "category": category,
             "incident": incident,
             "severity": severity,
-            "processing": serialize(state) if state else None
+            "processing": serialize(state) if state else None,
+            "historical_incident": historical if historical and not historical["current"] else None,
+            "data_error": data_error
         })
-    return result
+    return json_safe(result)
 
 
 @router.get("/traces/{trace_id}")
@@ -63,7 +72,7 @@ def get_trace_detail(trace_id: str, db: Session = Depends(get_db)):
     spans = db.query(Span).filter(Span.trace_id == trace_id).all()
     if not spans:
         return {"error": "Trace not found"}
-    return {
+    return json_safe({
         "trace_id": trace_id,
         "spans": [
             {
@@ -78,4 +87,4 @@ def get_trace_detail(trace_id: str, db: Session = Depends(get_db)):
             }
             for s in spans
         ]
-    }
+    })

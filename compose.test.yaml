@@ -1,0 +1,38 @@
+# Explicitly isolated infrastructure. Never points at DATABASE_URL or existing data volumes.
+services:
+  postgres:
+    image: postgres:17
+    command: [postgres, -p, '55441']
+    environment:
+      POSTGRES_DB: tracestory_test_hardening
+      POSTGRES_USER: tracestory_test
+      POSTGRES_PASSWORD: test-only-local
+    ports: ['127.0.0.1:55441:55441']
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -p 55441 -U tracestory_test -d tracestory_test_hardening']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --port, '56381', --maxmemory-policy, noeviction]
+    ports: ['127.0.0.1:56381:56381']
+    healthcheck:
+      test: [CMD, redis-cli, -p, '56381', ping]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  integration:
+    profiles: [integration]
+    build:
+      context: .
+      dockerfile: Dockerfile.test
+    environment:
+      TRACESTORY_TEST_NETWORK: '1'
+      TEST_POSTGRES_URL: postgresql+psycopg://tracestory_test:test-only-local@postgres:55441/tracestory_test_hardening
+      TEST_REDIS_URL: redis://redis:56381/15
+    depends_on:
+      postgres: {condition: service_healthy}
+      redis: {condition: service_healthy}
+    command: [python, -m, pytest, tests/integration, -q, -p, 'no:cacheprovider', '--tb=short']

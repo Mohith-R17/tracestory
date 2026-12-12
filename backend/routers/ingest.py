@@ -25,7 +25,6 @@ def ingest_async(payload: IngestRequest, db: Session = Depends(get_db),
 def legacy_ingest(payload, db, paste=False):
     from backend.messaging.outbox import digest
     from backend.workers.ingestion_tasks import process_ingestion
-    from backend.workers.explanation_tasks import process_explanation
     from sqlalchemy.orm import sessionmaker
     record = accept(payload, db, legacy=True, paste=paste)
     factory = sessionmaker(bind=db.get_bind(), expire_on_commit=False)
@@ -36,7 +35,8 @@ def legacy_ingest(payload, db, paste=False):
         revision = state.data_revision
         db.commit()
         process_ingestion(digest(["ingestion", trace_id, revision]), factory)
-        process_explanation(digest(["explanation", trace_id, revision]), factory)
+        # The compatibility response waits for RCA and usable fallbacks, never optional Groq.
+        # Its enrichment intent is already committed in the outbox for the background worker.
     db.expire_all()
     category = db.query(Span).filter_by(trace_id=payload.spans[0].trace_id).first().category
     return category

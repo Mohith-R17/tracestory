@@ -14,6 +14,8 @@ def validate_relationships(db, trace_id):
     from fastapi import HTTPException
     from backend.models import Span
     known = {s.span_id: s for s in db.query(Span).filter_by(trace_id=trace_id)}
+    if known and db.query(Span.span_id).filter(Span.parent_id.in_(known), Span.trace_id != trace_id).first():
+        raise HTTPException(422, "New parent is referenced by children in a different trace")
     missing = {s.parent_id for s in known.values() if s.parent_id and s.parent_id not in known}
     if missing and db.query(Span.span_id).filter(Span.span_id.in_(missing), Span.trace_id != trace_id).first():
         raise HTTPException(422, "Parent belongs to a different trace")

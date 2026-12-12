@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from backend.models import Span, IngestionRequest, IngestionTrace, TraceProcessing
 from backend.messaging.outbox import digest, enqueue, insert_once, utcnow
 from backend.services.classification import rule_category
+from backend.services.numeric import validated_total
 
 
 def normalized(span):
@@ -29,6 +30,13 @@ def accept(payload, db, idempotency_key=None, legacy=False, paste=False):
     for span in unique.values():
         groups[span["trace_id"]].append(span)
     try:
+        if db.get_bind().dialect.name == "postgresql":
+            # Serialize parent identity creation/reference across otherwise disjoint traces.
+            from sqlalchemy import text
+            identities = {s["span_id"] for s in unique.values()} | {s["parent_id"] for s in unique.values() if s["parent_id"]}
+            for identity in sorted(identities):
+                key = int(digest(identity)[:16], 16)
+                db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key if key < 2**63 else key - 2**64})
         inserted = insert_once(db, IngestionRequest, dict(ingestion_id=request_id,
             idempotency_key=idempotency_key, payload_hash=payload_hash, trace_ids=sorted(groups),
             accepted_at=now, status="ACCEPTED"), ["idempotency_key"])
@@ -44,6 +52,20 @@ def accept(payload, db, idempotency_key=None, legacy=False, paste=False):
             insert_once(db, TraceProcessing, dict(trace_id=trace_id, assembly_started_at=now,
                 last_span_at=now, data_revision=0, analysis_revision=0), ["trace_id"])
             state = db.query(TraceProcessing).filter_by(trace_id=trace_id).with_for_update().one()
+            existing_spans = db.query(Span).filter_by(trace_id=trace_id).all()
+            existing_ids = {s.span_id for s in existing_spans}
+            try:
+                validated_total(existing_spans + [s for s in spans if s["span_id"] not in existing_ids])
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from None
+            explicit_categories = {candidate for span in spans for candidate in (span["category"], span["attributes"].get("category"))
+                                   if isinstance(candidate, str) and candidate.strip() and candidate not in {"general", "custom"}}
+            if state.category_override:
+                explicit_categories.add(state.category_override)
+            if len(explicit_categories) > 1:
+                raise HTTPException(409, "Conflicting explicit categories for one trace")
+            if explicit_categories:
+                state.category_override = next(iter(explicit_categories))
             category, _ = rule_category(spans, honor_explicit=not paste)
             classification = None
             if legacy:
@@ -53,6 +75,8 @@ def accept(payload, db, idempotency_key=None, legacy=False, paste=False):
                     from backend.services.summarizer import classification_result
                     classification = classification_result(spans)
                     category = classification.output
+                    if classification.success and not state.category_override:
+                        state.category_override = category
             added = False
             for item in sorted(spans, key=lambda s: s["span_id"]):
                 content_hash = digest(item)
@@ -105,8 +129,7 @@ def accept(payload, db, idempotency_key=None, legacy=False, paste=False):
                 enqueue(db, "ingestion", trace_id, state.data_revision, discriminator="complete")
         from backend.services.processing import refresh_requests
         db.flush()
-        for trace_id in sorted(groups):
-            refresh_requests(db, trace_id)
+        refresh_requests(db, sorted(groups))
         db.commit()
         return db.get(IngestionRequest, request_id)
     except Exception:

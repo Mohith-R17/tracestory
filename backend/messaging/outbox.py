@@ -26,12 +26,12 @@ def insert_once(db, model, values, keys):
     return result.first() is not None
 
 
-def enqueue(db, kind, trace_id, revision, due=None, discriminator=None):
+def enqueue(db, kind, trace_id, revision, due=None, discriminator=None, extra=None):
     identity = [kind, trace_id, revision]
     if discriminator is not None:
         identity.append(discriminator)
     event_id = digest(identity)
     insert_once(db, OutboxEvent, dict(event_id=event_id, event_type=kind, aggregate_id=trace_id,
-        payload={"trace_id": trace_id, "revision": revision}, status="PENDING", attempts=0,
+        payload={"trace_id": trace_id, "revision": revision, **(extra or {})}, status="PENDING", attempts=0,
         execution_attempts=0, next_attempt_at=due or utcnow()), ["event_id"])
     return event_id

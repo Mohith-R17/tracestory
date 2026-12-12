@@ -31,3 +31,13 @@ def test_bounded_sdk_polling():
             client.wait_for_ingestion("i", timeout=0.01, interval=0.001)
     with pytest.raises(ValueError):
         client.wait_for_ingestion("i", interval=0)
+
+
+def test_sdk_authentication_is_explicit_and_backward_compatible():
+    client = TraceStory("http://localhost:8000", api_key="test-only-sdk-credential")
+    with patch("urllib.request.urlopen") as urlopen:
+        response = MagicMock(); response.read.return_value = b'{"status":"COMPLETED"}'
+        urlopen.return_value.__enter__.return_value = response
+        client.get_processing("t")
+        assert urlopen.call_args.args[0].get_header("Authorization") == "Bearer test-only-sdk-credential"
+        assert urlopen.call_args.kwargs["timeout"] == 30

@@ -5,11 +5,11 @@ import signal
 import threading
 from uuid import uuid4
 from sqlalchemy import update
-from backend.config import OUTBOX_LEASE_SECONDS, OUTBOX_POLL_SECONDS, MAX_ATTEMPTS
+from backend.config import OUTBOX_LEASE_SECONDS, OUTBOX_POLL_SECONDS
 from backend.database import SessionLocal
 from backend.models import OutboxEvent
 from backend.messaging.outbox import utcnow
-from backend.workers.reconciliation import backoff, fail_event, reconcile
+from backend.workers.reconciliation import backoff, reconcile
 
 logger = logging.getLogger(__name__)
 
@@ -44,14 +44,15 @@ def dispatch_once(factory=SessionLocal, publisher=publish, limit=100):
             # Do not include broker exception messages/URLs in logs or database errors.
             logger.warning("Outbox publication failed event=%s type=%s", event_id, type(exc).__name__)
             with factory() as db:
+                # The token fences the entire failure transition. Publication/queue waiting
+                # never uses the execution failure budget, even during a prolonged outage.
                 db.execute(update(OutboxEvent).where(OutboxEvent.event_id == event_id,
-                    OutboxEvent.claim_token == token, OutboxEvent.processed_at.is_(None)).values(
+                    OutboxEvent.claim_token == token, OutboxEvent.status == "CLAIMED",
+                    OutboxEvent.processed_at.is_(None), OutboxEvent.execution_token.is_(None)).values(
                     status="PENDING", claim_token=None, claimed_until=None,
                     next_attempt_at=utcnow() + timedelta(seconds=backoff(event.attempts)),
                     last_error=type(exc).__name__))
                 db.commit()
-            if event.attempts >= MAX_ATTEMPTS:
-                fail_event(event_id, "BrokerPublicationRetriesExhausted", False, factory)
         else:
             with factory() as db:
                 db.execute(update(OutboxEvent).where(OutboxEvent.event_id == event_id,
