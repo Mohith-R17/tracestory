@@ -1,110 +1,158 @@
+# Isolated, paid staging resources. Applying this Blueprint creates billable services.
+# Automatic Git deployments are disabled; initial Blueprint creation still deploys.
+# Migrate the new database once from the worker's Render Shell (docs/deployment.md).
+# No API/worker startup or build command runs migrations.
+envVarGroups:
+  - name: tracestory-staging-runtime
+    envVars:
+      - key: PYTHON_VERSION
+        value: '3.13.18'
+      - key: DB_POOL_SIZE
+        value: '2'
+      - key: DB_MAX_OVERFLOW
+        value: '1'
+      - key: TRACE_ASSEMBLY_IDLE_SECONDS
+        value: '5'
+      - key: TRACE_ASSEMBLY_MAX_SECONDS
+        value: '60'
+      - key: PROCESSING_MAX_ATTEMPTS
+        value: '5'
+      - key: RETRY_MAX_SECONDS
+        value: '300'
+      - key: TASK_TIME_LIMIT
+        value: '120'
+      - key: REDIS_VISIBILITY_TIMEOUT
+        value: '600'
+      - key: OUTBOX_LEASE_SECONDS
+        value: '180'
+      - key: OUTBOX_POLL_SECONDS
+        value: '2'
+
 services:
   - type: web
-    name: tracestory-frontend
-    autoDeployTrigger: 'off'
+    name: tracestory-staging-frontend
     runtime: static
-    buildCommand: npm ci && npm run build
-    staticPublishPath: ./build
+    repo: https://github.com/Mohith-R17/tracestory
+    branch: feature/async-processing-architecture
+    autoDeployTrigger: 'off'
     rootDir: frontend
+    # Render resolves the API's public URL; CRA embeds its /api base at build time.
+    buildCommand: npm ci && REACT_APP_API_URL="$REACT_APP_API_URL/api" npm run build
+    staticPublishPath: ./build
     envVars:
+      - key: NODE_VERSION
+        value: '22'
       - key: REACT_APP_API_URL
-        value: https://tracestory-backend.onrender.com/api
+        fromService:
+          name: tracestory-staging-api
+          type: web
+          envVarKey: RENDER_EXTERNAL_URL
 
   - type: web
-    name: tracestory-backend
-    autoDeployTrigger: 'off'
+    name: tracestory-staging-api
     runtime: python
+    repo: https://github.com/Mohith-R17/tracestory
+    branch: feature/async-processing-architecture
+    region: oregon
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: 'off'
     buildCommand: pip install -r requirements.txt
-    # Apply the reviewed migrations explicitly before enabling this version.
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /ready
     envVars:
+      - fromGroup: tracestory-staging-runtime
       - key: DATABASE_URL
         fromDatabase:
-          name: tracestory-db-new
+          name: tracestory-staging-db
           property: connectionString
       - key: CELERY_BROKER_URL
         fromService:
-          name: tracestory-broker
+          name: tracestory-staging-broker
           type: keyvalue
           property: connectionString
       - key: GROQ_API_KEY
+        # Optional application secret; supply privately on BOTH API and worker.
+        # For unset/initial-creation instructions, see docs/deployment.md.
         sync: false
       - key: TRACESTORY_API_KEYS
-        sync: false
+        generateValue: true
       - key: TRACESTORY_LOCAL_MODE
         value: '0'
       - key: AUTH_RATE_LIMIT_PER_MINUTE
         value: '600'
       - key: AUTH_MAX_CONCURRENT_REQUESTS
         value: '20'
-      - key: TRACE_ASSEMBLY_IDLE_SECONDS
-        value: '5'
-      - key: TRACE_ASSEMBLY_MAX_SECONDS
-        value: '60'
-      - key: PROCESSING_MAX_ATTEMPTS
-        value: '5'
       - key: FRONTEND_ORIGIN
-        value: https://tracestory-frontend.onrender.com
+        # Static sites cannot be used as fromService sources. Set the actual
+        # frontend origin in the dashboard after Render assigns its URL.
+        sync: false
 
   - type: worker
-    name: tracestory-worker
-    autoDeployTrigger: 'off'
+    name: tracestory-staging-worker
     runtime: python
+    repo: https://github.com/Mohith-R17/tracestory
+    branch: feature/async-processing-architecture
+    region: oregon
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: 'off'
     buildCommand: pip install -r requirements.txt
-    startCommand: celery -A backend.workers.celery_app:celery_app worker -Q ingestion,enrichment --loglevel=info --concurrency=2
+    # Small staging budget; retains prefork crash handling and hard time limits.
+    startCommand: celery -A backend.workers.celery_app:celery_app worker -Q ingestion,enrichment --loglevel=info --concurrency=1
     envVars:
+      - fromGroup: tracestory-staging-runtime
       - key: DATABASE_URL
         fromDatabase:
-          name: tracestory-db-new
+          name: tracestory-staging-db
           property: connectionString
       - key: CELERY_BROKER_URL
         fromService:
-          name: tracestory-broker
+          name: tracestory-staging-broker
           type: keyvalue
           property: connectionString
       - key: GROQ_API_KEY
+        # Independent optional secret: never reference another service's key.
         sync: false
-      - key: TRACE_ASSEMBLY_IDLE_SECONDS
-        value: '5'
-      - key: TRACE_ASSEMBLY_MAX_SECONDS
-        value: '60'
-      - key: PROCESSING_MAX_ATTEMPTS
-        value: '5'
 
   - type: worker
-    name: tracestory-dispatcher
-    autoDeployTrigger: 'off'
+    name: tracestory-staging-dispatcher
     runtime: python
+    repo: https://github.com/Mohith-R17/tracestory
+    branch: feature/async-processing-architecture
+    region: oregon
+    plan: 0.5c-512mb
+    numInstances: 1
+    autoDeployTrigger: 'off'
     buildCommand: pip install -r requirements.txt
     startCommand: python -m backend.messaging.dispatcher
     envVars:
+      - fromGroup: tracestory-staging-runtime
       - key: DATABASE_URL
         fromDatabase:
-          name: tracestory-db-new
+          name: tracestory-staging-db
           property: connectionString
       - key: CELERY_BROKER_URL
         fromService:
-          name: tracestory-broker
+          name: tracestory-staging-broker
           type: keyvalue
           property: connectionString
-      - key: GROQ_API_KEY
-        sync: false
-      - key: TRACE_ASSEMBLY_IDLE_SECONDS
-        value: '5'
-      - key: TRACE_ASSEMBLY_MAX_SECONDS
-        value: '60'
-      - key: PROCESSING_MAX_ATTEMPTS
-        value: '5'
 
   - type: keyvalue
-    name: tracestory-broker
+    name: tracestory-staging-broker
+    region: oregon
     plan: 256mb
     maxmemoryPolicy: noeviction
+    persistenceMode: journal-snapshot
     ipAllowList: []
 
 databases:
-  - name: tracestory-db-new
-    databaseName: tracestory_new
-    user: tracestory_user
+  - name: tracestory-staging-db
     region: oregon
+    plan: 0.1c-256mb
+    postgresMajorVersion: '17'
+    databaseName: tracestory_staging
+    user: tracestory_staging
+    diskSizeGB: 1
+    storageAutoscalingEnabled: false
+    ipAllowList: []

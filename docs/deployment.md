@@ -93,29 +93,186 @@ Redis, and explicit development migrations are ready. It stops only its own chil
 
 ## Render
 
-`render.yaml` retains the existing frontend/backend/database identities and declares two
-separate background workers (Celery and dispatcher), plus a persistent Key Value broker with
-noeviction. The API web service does not run workers. Current Render guidance supports this
-layout: [Celery deployment](https://render.com/docs/deploy-celery),
-[Blueprint reference](https://render.com/docs/blueprint-spec).
+The root [render.yaml](../render.yaml) defines **new, isolated, paid staging resources** for
+`Mohith-R17/tracestory`, branch `feature/async-processing-architecture`. It does not use the
+previous production-style resource names or local database credentials. Git deployments are
+disabled with `autoDeployTrigger: 'off'`; **initial Blueprint creation still provisions and
+deploys resources**, and later manual deploys still work. Review costs before applying it.
 
-The API Blueprint uses `/ready` for health and requires privately configured `TRACESTORY_API_KEYS`.
-Keys grant access to one shared workspace; tenant isolation and per-user roles are not implemented.
-Git-based services set `autoDeployTrigger: 'off'` for a controlled migration-before-activation
-release ([Render Blueprint reference](https://render.com/docs/blueprint-spec)). Creating or
-applying a Blueprint still requires explicit release approval; this setting does not prevent
-an operator from triggering a manual deployment.
+| Resource | Render type / plan | Responsibility | Estimated monthly base |
+|---|---|---|---|
+| tracestory-staging-frontend | Static Site | CRA build from frontend/, globally served static assets | $0 |
+| tracestory-staging-api | Web Service / 0.5c-512mb | FastAPI, authenticated ingestion/status, `/ready` | $7 |
+| tracestory-staging-worker | Background Worker / 0.5c-512mb | Celery ingestion + enrichment queues; one prefork child | $7 |
+| tracestory-staging-dispatcher | Background Worker / 0.5c-512mb | Durable outbox publication and reconciliation loop | $7 |
+| tracestory-staging-db | PostgreSQL 17 / 0.1c-256mb | Authoritative data, processing state and outbox; 1 GB disk | $6 + $0.30 storage |
+| tracestory-staging-broker | Key Value / 256mb | Celery broker; noeviction, journal-snapshot persistence | $10 |
 
-The Blueprint does not automatically migrate a hosted database. Apply reviewed migrations once
-through a controlled release step with explicit MIGRATION_DATABASE_URL **after approval**, before
-starting new code. A paid-service pre-deploy command can be configured later for an approved
-release policy. Do not run migrations independently in every worker's startup command.
+**Estimate: $37.30/month**, assuming one instance of each process, continuous operation,
+1 GB PostgreSQL storage and current list prices as checked on 2026-12-12. Excludes workspace
+fees, bandwidth/build overages, tax, Groq and any one-off compute. Check the actual order
+summary: [Render pricing](https://render.com/pricing) and
+[compute plan IDs](https://render.com/docs/compute-plans). This is a low-traffic staging
+budget, not a production capacity estimate. PostgreSQL has only 256 MB RAM / 0.1 CPU; monitor
+memory, latency, disk and connection usage and increase its plan before load testing. Disk
+autoscaling is explicitly disabled for cost control; storage can be increased but not shrunk.
 
-Set GROQ_API_KEY privately on the API and worker, or omit it for fallbacks. `sync: false`
-variables on an existing Blueprint must be supplied manually; keep secrets out of YAML. Align
-service regions and configure FRONTEND_ORIGIN / REACT_APP_API_URL for the actual URLs.
-Plans incur hosting costs; validate the Blueprint and selected plans in your account before
-applying it. No push, hosted migration, or deployment is performed by this implementation.
+All server processes and datastores use Oregon. Both datastores have `ipAllowList: []`,
+disabling external connections; generated connectionString references use Render's internal
+network. No credentials are hardcoded. API/worker/dispatcher disks are unnecessary: results
+and scheduling state live in PostgreSQL, while the paid broker supplies managed persistence.
+No Celery result backend or Redis cache is enabled. Broker loss is recovered from PostgreSQL
+outbox/reconciliation, not from a result backend.
+
+The non-secret `tracestory-staging-runtime` environment group pins Python 3.13.18 and shares
+assembly, retry, lease and database pool settings. Each process has a 2-connection pool plus
+1 overflow; allow for the Celery parent/child and temporary administration connections. The
+API alone receives a generated 256-bit `TRACESTORY_API_KEYS` value. Workers do not authenticate
+to the API and do not receive that secret. Local-mode authentication bypass is disabled.
+
+### Blueprint setup and secrets
+
+1. Review these local changes, then commit/push them separately when authorized. Render
+   cannot read uncommitted local edits; the branch is selected, not pinned to b97030a.
+2. In Render choose **New > Blueprint**, connect GitHub repository `Mohith-R17/tracestory`,
+   select `feature/async-processing-architecture`, and use root `render.yaml`.
+3. Use a **new staging Blueprint**, rather than replacing an existing production Blueprint.
+   Verify every proposed resource/group is new and staging-named. If any of these names
+   already belongs to unrelated resources, stop and rename all corresponding references
+   before applying. Do not approve an update/deletion of existing resources.
+4. If enabling Groq, privately supply the **same staging `GROQ_API_KEY` independently** to
+   `tracestory-staging-api` and `tracestory-staging-worker` when prompted. Both declarations
+   use `sync: false`; neither references the other service. The dispatcher has no Groq
+   credential. Never import your local .env or reuse production keys. For fallback-only
+   creation, follow the unset procedure below; do not invent a placeholder credential.
+   Also supply `FRONTEND_ORIGIN`. If the Static Site URL is not yet assigned, use the
+   deliberately non-working `https://staging-origin.invalid` temporarily, then replace it
+   with the actual frontend origin in step 6. Do not use `*` or allow unrelated origins.
+5. Review the six resources, region and charges before applying. New services start, but the
+   API stays unready until the one-time database initialization below is complete. Do not
+   submit traces or distribute the generated API key during this bootstrap.
+6. Copy the Static Site's assigned HTTPS origin (no trailing slash) into API `FRONTEND_ORIGIN`
+   through the dashboard and manually redeploy the API. A Static Site cannot be the source
+   of a Blueprint `fromService` reference, so this one-time CORS setting is manual (see
+   [Render's frontend/backend example](https://github.com/render-examples/pydantic-agents-workflows/blob/main/render.yaml)).
+   The frontend's `REACT_APP_API_URL` references the API's `RENDER_EXTERNAL_URL`; its build command appends
+   `/api` before CRA compiles. This avoids guessed onrender.com hostnames. No API key or Groq
+   secret is embedded in the frontend. The only frontend variables are NODE_VERSION and
+   the public API URL.
+7. After migration and readiness, retrieve the generated API key privately from the API's
+   Render Environment page and enter it in the dashboard **API access key** form. It remains
+   in that tab's memory and clears on reload. Keep it out of logs, URLs and frontend builds.
+   This grants shared workspace access; per-user roles and tenant isolation are not present.
+
+Render resolves service-variable references at Blueprint sync time. Groq has **no** such
+reference: changing one service's key does not update the other. `sync: false` prompts only
+on initial creation; later secret updates belong in the dashboard. After adding custom
+frontend/API domains, update the corresponding CORS/API variables and rebuild the frontend;
+RENDER_EXTERNAL_URL represents the onrender.com URL.
+See [Blueprint environment reference](https://render.com/docs/blueprint-spec) and
+[default variables](https://render.com/docs/environment-variables).
+
+### Optional Groq: fallback-only, enable, disable and rotate
+
+Groq is optional **in the application**. Focused local tests verify that both an absent
+GROQ_API_KEY and the exact empty string return fallback output without constructing a Groq
+client or sending a request. The API and Celery worker use this same provider wrapper;
+deterministic RCA and usable stored fallbacks do not require a provider key. Whitespace is
+not an empty string: do not use spaces or fake values to bypass a dashboard prompt.
+
+The Blueprint independently declares the variable with `sync: false` on both services;
+this is manual secret management, **not a Render optional-field guarantee**. Initial
+dashboard prompts and acceptance of blank values have not been integration-tested.
+
+* **First creation without Groq:** if the dashboard supports skipping these two optional
+  values, leave both unset and verify neither service has a non-empty key. If the initial
+  form requires a non-empty value, stop that creation flow. Use a reviewed fallback-only
+  Blueprint variant that omits just the two service-level `key: GROQ_API_KEY` / `sync: false`
+  declarations before creating resources. No other resource/group/reference needs changing.
+  This avoids relying on blank-value acceptance and requires no fake credential. The standard
+  declarations can be restored in a later Blueprint revision: Render ignores `sync: false`
+  entries on subsequent syncs, so restoring them does not configure a key by itself.
+* **Disable after creation:** remove GROQ_API_KEY from **both** services' dashboard
+  Environment pages, save and redeploy each service. Also check for any manually attached
+  group or secret file that supplies the key; this Blueprint supplies none. Future syncs
+  leave these independently managed variables alone and must never restore a cross-service
+  Groq reference. Unsetting is the recommended procedure; an exact empty value also works
+  in the application if the dashboard accepts and preserves it, which remains unverified.
+* **Enable or rotate after creation:** privately add/update the same staging key separately
+  on API and worker, then save and deploy each service. A Blueprint resync is unnecessary
+  for propagating this secret because there is no propagation link. Verify both services
+  load the intended configuration without displaying values. Never place the key in the
+  shared runtime group, frontend, YAML, command arguments or logs.
+
+Redeploying a service replaces its environment; an already running provider call may finish
+before that process stops. Do not claim a completed disable/rotation until both deployments
+have finished. Dashboard operations, first-creation secret prompts, and live provider
+connectivity require separate staging verification; no such operations were performed locally.
+
+### One-time staging migration and first-deployment checklist
+
+No build, pre-deploy or start command runs migrations. The checked-in migration head is
+`0003`. Do not switch the health check to `/health` to bypass a missing schema: `/ready`
+checks database access, schema head and authentication configuration, independently of Redis.
+
+1. Wait for the dedicated PostgreSQL and broker to become available. The Celery worker can
+   start with an empty database because startup connects to the broker, not application
+   tables. Initial dispatcher missing-table errors and API readiness failures are expected
+   until migration. Suspend the dispatcher through Render while initializing; leave the
+   worker idle with no published tasks. Keep all application traffic disabled.
+2. Open **tracestory-staging-worker > Shell** in the Render dashboard. Paid background workers
+   support [dashboard shell access](https://render.com/docs/ssh); this provides an internal
+   network path without opening database access publicly or depending on an API deploy that
+   cannot yet pass readiness. Confirm the branch/build and inspect its Database environment
+   reference privately. It must be the newly created staging database, never an existing one.
+3. Verify the target without printing its URL/password, then run the reviewed migration once
+   in that worker shell. The following target check reads environment variables only:
+
+   ```sh
+   python - <<'PY'
+   import os
+   from sqlalchemy.engine import make_url
+   url = make_url(os.environ['DATABASE_URL'])
+   assert url.get_backend_name() in ('postgres', 'postgresql')
+   assert url.database == 'tracestory_staging' and url.username == 'tracestory_staging'
+   assert url.host and url.host.startswith('dpg-') and url.port in (None, 5432)
+   print('Staging target name/user/host format verified; verify its resource binding in Render.')
+   PY
+   ```
+
+   This does not establish resource identity by itself: verify the actual Render resource
+   binding too. A genuinely fresh, empty staging database has no application data to back
+   up. If it contains any existing data, stop bootstrap, back it up and validate that backup
+   before approving migration. Do not run this procedure against production.
+
+   ```sh
+   MIGRATION_DATABASE_URL="$DATABASE_URL" alembic current
+   MIGRATION_DATABASE_URL="$DATABASE_URL" alembic upgrade 0003
+   MIGRATION_DATABASE_URL="$DATABASE_URL" alembic current
+   ```
+
+   Require a successful exit and revision `0003 (head)`. Variable expansion stays in the
+   child environment, not process arguments; do not enable shell tracing or echo URLs.
+   If validation/migration fails, stop; do not stamp, reset, recreate or downgrade the database.
+4. Resume the dispatcher and manually retry/deploy the API if its initial deploy timed out.
+   Require `/ready` HTTP 200 and the expected revision. Verify the frontend build uses the
+   actual API URL and that browser CORS requests from the actual frontend origin succeed.
+5. Using the private generated key, submit a synthetic staging trace, repeat its idempotency
+   key, and verify ingestion and per-trace statuses, deterministic RCA, fallback/optional Groq
+   explanation, and outbox completion. Check worker and dispatcher logs without request
+   headers. `/ready` does not prove broker/worker health: verify actual processing separately.
+6. Check bounded polling, late-span reanalysis and controlled broker outage/recovery only in
+   staging. Monitor outbox age, terminal failures, broker memory, database storage and CPU.
+   Keep automatic deployments disabled until a reviewed release policy exists.
+
+For later releases, pause incoming traffic and affected writers, back up the staging database,
+review pending migrations and apply them once from a controlled shell/job before activating
+new code. Do not migrate in every worker startup. Prefer a forward fix to a downgrade; restore
+from a verified backup only under a separately approved recovery procedure.
+
+This Blueprint has local configuration validation; hosted builds, secret-reference resolution,
+initial bootstrap and runtime behavior still require the above staging checks. Preparing these
+files does not provision resources, run migrations or certify a live deployment.
 
 ## Configuration
 
