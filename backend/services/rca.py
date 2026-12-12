@@ -17,7 +17,7 @@ def detect_incident(spans: List[Any], total_duration: float, avg_category_durati
     Returns: (is_incident, title, reason)
     """
     error_spans = [s for s in spans if get_attr(s, "status") == "ERROR"]
-    
+
     # 1. Error condition
     if len(error_spans) > 0:
         if len(error_spans) > 1:
@@ -31,11 +31,11 @@ def detect_incident(spans: List[Any], total_duration: float, avg_category_durati
     slowest_span = max(spans, key=lambda s: get_attr(s, "duration_ms", 0.0) or 0.0)
     slowest_duration = get_attr(slowest_span, "duration_ms", 0.0) or 0.0
     max_pct = (slowest_duration / total_duration) if total_duration > 0 else 0
-    
+
     # 2. Latency dominance (>= 70% latency contribution and > 150ms to ignore fast operations)
     if max_pct >= 0.70 and total_duration > 150.0:
         return True, "Single service latency bottleneck", f"Service '{get_attr(slowest_span, 'service_name')}' consumed {int(max_pct * 100)}% of the total request duration."
-        
+
     # 3. High total latency (relative or absolute)
     if total_duration > 1000.0:
         if avg_category_duration > 0.0 and total_duration > 1.5 * avg_category_duration:
@@ -52,7 +52,7 @@ def calculate_severity(error_spans_count: int, max_pct: float, total_duration: f
     # CRITICAL: multiple errors + severe latency/bottleneck
     if error_spans_count > 1 and (max_pct >= 0.50 or total_duration > 1500.0):
         return "CRITICAL"
-        
+
     # HIGH: ERROR + major latency contribution OR severe latency anomaly
     if error_spans_count == 1 and max_pct >= 0.50:
         return "HIGH"
@@ -61,7 +61,7 @@ def calculate_severity(error_spans_count: int, max_pct: float, total_duration: f
             return "HIGH"
         elif total_duration > 2500.0:
             return "HIGH"
-            
+
     # MEDIUM: significant latency anomaly OR isolated error
     if error_spans_count >= 1:
         return "MEDIUM"
@@ -72,13 +72,13 @@ def calculate_severity(error_spans_count: int, max_pct: float, total_duration: f
             return "MEDIUM"
         elif total_duration > 1500.0:
             return "MEDIUM"
-            
+
     # LOW: minor latency anomaly
     if max_pct >= 0.50 and total_duration > 200.0:
         return "LOW"
     if total_duration > 1000.0:
         return "LOW"
-        
+
     return "LOW"
 
 def calculate_rca(spans: List[Any], total_duration: float) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
@@ -86,14 +86,14 @@ def calculate_rca(spans: List[Any], total_duration: float) -> Tuple[Optional[Dic
     Analyzes spans and returns the root cause candidate and the full scored span list.
     """
     scored_spans = []
-    
+
     # Map parent-child tree to find leaf nodes
     child_ids = set()
     for s in spans:
         pid = get_attr(s, "parent_id")
         if pid:
             child_ids.add(pid)
-            
+
     for s in spans:
         span_id = get_attr(s, "span_id")
         service_name = get_attr(s, "service_name")
@@ -103,29 +103,29 @@ def calculate_rca(spans: List[Any], total_duration: float) -> Tuple[Optional[Dic
         attributes = get_attr(s, "attributes") or {}
         if not attributes:
             attributes = {}
-        
+
         score = 0.0
-        
+
         # A. Error status
         if status == "ERROR":
             score += 100.0
-            
+
         # B. Latency share
         pct = (duration_ms / total_duration) if total_duration > 0 else 0
         score += pct * 50.0
-        
+
         # C. Error attributes
         if attributes.get("error") or attributes.get("exception"):
             score += 20.0
-            
+
         # D. Leaf node with error
         if span_id not in child_ids:
             score += 10.0
-            
+
         # E. Absolute latency contribution
         if duration_ms > 100.0:
             score += min(duration_ms / 100.0, 30.0)
-            
+
         scored_spans.append({
             "span_id": span_id,
             "service_name": service_name,
@@ -136,10 +136,10 @@ def calculate_rca(spans: List[Any], total_duration: float) -> Tuple[Optional[Dic
             "score": score,
             "attributes": attributes
         })
-        
+
     # Sort by score descending, then duration descending
     scored_spans.sort(key=lambda x: (x["score"], x["duration_ms"]), reverse=True)
-    
+
     root_cause = scored_spans[0] if scored_spans else None
     return root_cause, scored_spans
 
@@ -178,50 +178,10 @@ def generate_performance_insight(spans: List[Any], total_duration: Optional[floa
         "explanation": explanation
     }
 
-def generate_rca_explanation(root_cause: Dict[str, Any], total_duration: float, has_error: bool) -> str:
-    """
-    Generates a description explanation for the root cause using Groq API or local backup strings.
-    """
-    if root_cause["status"] == "ERROR":
-        err_msg = root_cause["attributes"].get("error") or root_cause["attributes"].get("exception") or "an execution error"
-        fallback = f"The operation '{root_cause['operation_name']}' in service '{root_cause['service_name']}' is the most likely root cause. It failed with error '{err_msg}' and consumed approximately {root_cause['latency_percentage']}% of the total trace duration."
-    else:
-        fallback = f"The operation '{root_cause['operation_name']}' in service '{root_cause['service_name']}' is the primary latency bottleneck, consuming approximately {root_cause['latency_percentage']}% of the total request duration ({root_cause['duration_ms']:.1f} ms)."
+def generate_rca_explanation(root_cause, total_duration, has_error):
+    from backend.services.explanations import explanation_result
+    return explanation_result(root_cause, total_duration, has_error).output
 
-    api_key = os.getenv("GROQ_API_KEY")
-    if not api_key:
-        return fallback
-
-    try:
-        from backend.services.summarizer import client
-        
-        prompt = f"""
-You are an expert systems engineer. Write a 1-2 sentence explanation of the root cause of this incident.
-
-Root Cause Span:
-- Service: {root_cause['service_name']}
-- Operation: {root_cause['operation_name']}
-- Duration: {root_cause['duration_ms']:.1f}ms (represents {root_cause['latency_percentage']}% of total trace duration)
-- Status: {root_cause['status']}
-- Attributes: {root_cause['attributes']}
-
-Context:
-Total Trace Duration: {total_duration:.1f}ms
-Has Errors: {has_error}
-
-Provide a concise, direct explanation of why this service/operation is the likely root cause. Be specific, referring to duration percentages and errors if present.
-Do not use formatting markup like bolding or bullet points. Output a simple paragraph.
-"""
-        response = client.chat.completions.create(
-            model="groq/compound-mini",
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=150,
-            temperature=0.3
-        )
-        return response.choices[0].message.content.strip()
-    except Exception as e:
-        print(f"RCA AI explanation failed: {e}. Using fallback.")
-        return fallback
 
 def evaluate_incident(trace_id: str, spans: List[Any], db: Session) -> Optional[Incident]:
     """
@@ -229,9 +189,9 @@ def evaluate_incident(trace_id: str, spans: List[Any], db: Session) -> Optional[
     """
     if not spans:
         return None
-    
+
     category = get_attr(spans[0], "category", "general") or "general"
-    
+
     # Query database for baseline category average
     from sqlalchemy import func
     avg_dur = db.query(func.avg(TraceSummary.total_duration_ms)).filter(TraceSummary.category == category).scalar()
@@ -282,5 +242,5 @@ def evaluate_incident(trace_id: str, spans: List[Any], db: Session) -> Optional[
         return db_incident
     except Exception as e:
         db.rollback()
-        logger.error(f"Failed to persist incident for trace {trace_id}: {e}", exc_info=True)
+        logger.error("Failed to persist incident trace=%s type=%s", trace_id, type(e).__name__)
         return None

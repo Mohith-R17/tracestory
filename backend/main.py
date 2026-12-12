@@ -3,8 +3,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from backend.database import engine, Base
 from backend.routers import ingest, traces, summary, incidents
+from backend.middleware import PayloadLimitMiddleware
 
-Base.metadata.create_all(bind=engine)
+# Schema changes are applied explicitly with Alembic, never on application import.
 
 app = FastAPI(
     title="TraceStory",
@@ -15,6 +16,7 @@ app = FastAPI(
 frontend_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
 allow_origins = [origin.strip() for origin in frontend_origin.split(",")] if frontend_origin else ["http://localhost:3000"]
 
+app.add_middleware(PayloadLimitMiddleware)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=allow_origins,

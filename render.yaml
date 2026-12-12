@@ -1,8 +1,8 @@
 services:
   - type: web
     name: tracestory-frontend
-    env: static
-    buildCommand: npm install && npm run build
+    runtime: static
+    buildCommand: npm ci && npm run build
     staticPublishPath: ./build
     rootDir: frontend
     envVars:
@@ -11,23 +11,88 @@ services:
 
   - type: web
     name: tracestory-backend
-    env: python
+    runtime: python
     buildCommand: pip install -r requirements.txt
+    # Apply the reviewed migrations explicitly before enabling this version.
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
     envVars:
       - key: DATABASE_URL
         fromDatabase:
           name: tracestory-db-new
           property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          name: tracestory-broker
+          type: keyvalue
+          property: connectionString
       - key: GROQ_API_KEY
         sync: false
+      - key: TRACE_ASSEMBLY_IDLE_SECONDS
+        value: '5'
+      - key: TRACE_ASSEMBLY_MAX_SECONDS
+        value: '60'
+      - key: PROCESSING_MAX_ATTEMPTS
+        value: '5'
       - key: FRONTEND_ORIGIN
         value: https://tracestory-frontend.onrender.com
-    healthCheckPath: /health
+
+  - type: worker
+    name: tracestory-worker
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: celery -A backend.workers.celery_app:celery_app worker -Q ingestion,enrichment --loglevel=info --concurrency=2
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tracestory-db-new
+          property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          name: tracestory-broker
+          type: keyvalue
+          property: connectionString
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TRACE_ASSEMBLY_IDLE_SECONDS
+        value: '5'
+      - key: TRACE_ASSEMBLY_MAX_SECONDS
+        value: '60'
+      - key: PROCESSING_MAX_ATTEMPTS
+        value: '5'
+
+  - type: worker
+    name: tracestory-dispatcher
+    runtime: python
+    buildCommand: pip install -r requirements.txt
+    startCommand: python -m backend.messaging.dispatcher
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: tracestory-db-new
+          property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          name: tracestory-broker
+          type: keyvalue
+          property: connectionString
+      - key: GROQ_API_KEY
+        sync: false
+      - key: TRACE_ASSEMBLY_IDLE_SECONDS
+        value: '5'
+      - key: TRACE_ASSEMBLY_MAX_SECONDS
+        value: '60'
+      - key: PROCESSING_MAX_ATTEMPTS
+        value: '5'
+
+  - type: keyvalue
+    name: tracestory-broker
+    plan: 256mb
+    maxmemoryPolicy: noeviction
+    ipAllowList: []
 
 databases:
   - name: tracestory-db-new
     databaseName: tracestory_new
     user: tracestory_user
-    plan: free
     region: oregon

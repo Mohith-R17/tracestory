@@ -8,3 +8,7 @@ node_modules/
 *.pyo
 .env.local
 tracestory.db
+tracestory-local.db
+.test-artifacts/
+frontend/build/
+*.egg-info/

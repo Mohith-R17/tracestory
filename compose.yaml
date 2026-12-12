@@ -1,0 +1,72 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: tracestory_local
+      POSTGRES_USER: tracestory_local
+      POSTGRES_PASSWORD: local-development-only
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: [CMD-SHELL, 'pg_isready -U tracestory_local -d tracestory_local']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    command: [redis-server, --appendonly, 'yes', --maxmemory-policy, noeviction]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  migrate:
+    build: .
+    command: [alembic, upgrade, head]
+    environment:
+      MIGRATION_DATABASE_URL: postgresql+psycopg://tracestory_local:local-development-only@postgres/tracestory_local
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    build: .
+    ports: ['127.0.0.1:8000:8000']
+    environment: &backend_environment
+      DATABASE_URL: postgresql+psycopg://tracestory_local:local-development-only@postgres/tracestory_local
+      CELERY_BROKER_URL: redis://redis:6379/0
+      FRONTEND_ORIGIN: http://localhost:3000
+      GROQ_API_KEY: ${TRACESTORY_LOCAL_GROQ_API_KEY:-}
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  worker:
+    build: .
+    command: [celery, -A, backend.workers.celery_app:celery_app, worker, -Q, 'ingestion,enrichment', --loglevel=info, --concurrency=2]
+    environment: *backend_environment
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  dispatcher:
+    build: .
+    command: [python, -m, backend.messaging.dispatcher]
+    environment: *backend_environment
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+  frontend:
+    image: node:22-alpine
+    working_dir: /app/frontend
+    command: sh -c 'npm ci && npm start'
+    ports: ['127.0.0.1:3000:3000']
+    volumes:
+      - ./frontend:/app/frontend
+      - frontend_modules:/app/frontend/node_modules
+    environment:
+      REACT_APP_API_URL: http://localhost:8000/api
+      HOST: 0.0.0.0
+    depends_on: [api]
+volumes:
+  postgres_data:
+  redis_data:
+  frontend_modules:

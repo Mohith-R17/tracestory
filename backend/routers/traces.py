@@ -1,8 +1,9 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from backend.database import get_db
-from backend.models import Span, Incident
+from backend.models import Span, Incident, TraceProcessing
 from sqlalchemy import distinct
+from backend.services.processing import serialize
 
 router = APIRouter()
 
@@ -17,7 +18,8 @@ def get_all_traces(db: Session = Depends(get_db)):
         services = list(set(s.service_name for s in spans))
         # Get category from first span
         category = spans[0].category if spans else "general"
-        
+
+        state = db.get(TraceProcessing, trace_id)
         # Check cached incident or run lazy detection
         incident_rec = db.query(Incident).filter(Incident.trace_id == trace_id).first()
         incident = False
@@ -25,14 +27,14 @@ def get_all_traces(db: Session = Depends(get_db)):
         if incident_rec:
             incident = True
             severity = incident_rec.severity
-        else:
+        elif state is None:
             # Dynamic fallback detection for legacy traces
             from backend.services.rca import detect_incident, calculate_rca, calculate_severity
             from backend.models import TraceSummary
             from sqlalchemy import func
             avg_dur = db.query(func.avg(TraceSummary.total_duration_ms)).filter(TraceSummary.category == category).scalar()
             avg_category_duration = float(avg_dur) if avg_dur is not None else 0.0
-            
+
             is_incident, _, _ = detect_incident(spans, total_duration, avg_category_duration)
             if is_incident:
                 incident = True
@@ -50,7 +52,8 @@ def get_all_traces(db: Session = Depends(get_db)):
             "services": services,
             "category": category,
             "incident": incident,
-            "severity": severity
+            "severity": severity,
+            "processing": serialize(state) if state else None
         })
     return result
 
