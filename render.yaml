@@ -1,6 +1,7 @@
 services:
   - type: web
     name: tracestory-frontend
+    autoDeployTrigger: 'off'
     runtime: static
     buildCommand: npm ci && npm run build
     staticPublishPath: ./build
@@ -11,11 +12,12 @@ services:
 
   - type: web
     name: tracestory-backend
+    autoDeployTrigger: 'off'
     runtime: python
     buildCommand: pip install -r requirements.txt
     # Apply the reviewed migrations explicitly before enabling this version.
     startCommand: uvicorn backend.main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /health
+    healthCheckPath: /ready
     envVars:
       - key: DATABASE_URL
         fromDatabase:
@@ -28,6 +30,14 @@ services:
           property: connectionString
       - key: GROQ_API_KEY
         sync: false
+      - key: TRACESTORY_API_KEYS
+        sync: false
+      - key: TRACESTORY_LOCAL_MODE
+        value: '0'
+      - key: AUTH_RATE_LIMIT_PER_MINUTE
+        value: '600'
+      - key: AUTH_MAX_CONCURRENT_REQUESTS
+        value: '20'
       - key: TRACE_ASSEMBLY_IDLE_SECONDS
         value: '5'
       - key: TRACE_ASSEMBLY_MAX_SECONDS
@@ -39,6 +49,7 @@ services:
 
   - type: worker
     name: tracestory-worker
+    autoDeployTrigger: 'off'
     runtime: python
     buildCommand: pip install -r requirements.txt
     startCommand: celery -A backend.workers.celery_app:celery_app worker -Q ingestion,enrichment --loglevel=info --concurrency=2
@@ -63,6 +74,7 @@ services:
 
   - type: worker
     name: tracestory-dispatcher
+    autoDeployTrigger: 'off'
     runtime: python
     buildCommand: pip install -r requirements.txt
     startCommand: python -m backend.messaging.dispatcher

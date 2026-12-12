@@ -5,10 +5,12 @@ processes. See [the architecture](async-architecture.md) for transaction and rec
 
 ## Local Docker Compose
 
-From the repository root:
+From the repository root, generate a key privately and export it for Compose. Do not put
+actual keys into committed files or frontend build variables:
 
 ```sh
-docker compose up --build
+export TRACESTORY_LOCAL_API_KEY="$(python -c 'import secrets; print(secrets.token_urlsafe(32))')"
+docker compose --env-file .env.example up --build
 ```
 
 This starts dedicated local PostgreSQL and Redis volumes, runs migrations in a one-shot
@@ -16,6 +18,10 @@ container, then starts the API, worker, dispatcher, and existing React frontend.
 http://localhost:3000 and http://localhost:8000/docs. The database credentials in Compose are
 public local-development-only values; do not reuse them for hosted databases. PostgreSQL and
 Redis are not published on host ports. The API and frontend bind to loopback on the host.
+Enter the key in the dashboard API access form. It stays in tab memory and clears on reload.
+PowerShell key generation: `$env:TRACESTORY_LOCAL_API_KEY = .venv/Scripts/python.exe -c "import secrets; print(secrets.token_urlsafe(32))"`.
+Readiness fails closed until credentials are configured; the loopback bypass does not apply
+to container traffic.
 
 Groq is optional. To enable it, set `TRACESTORY_LOCAL_GROQ_API_KEY` in the shell used by Compose;
 otherwise all fallbacks work without an external call. Compose does not load the application's
@@ -45,7 +51,9 @@ $env:MIGRATION_DATABASE_URL = $env:DATABASE_URL
 .venv/Scripts/python.exe -m alembic upgrade head
 ```
 
-For PostgreSQL, set both URLs to the verified dedicated development database instead. Start
+For PostgreSQL, set both URLs to the verified dedicated development database instead. For native
+loopback development, explicitly set `TRACESTORY_LOCAL_MODE=1` with no configured API keys,
+or set `TRACESTORY_API_KEYS` and leave local mode disabled. Never enable the bypass on hosting. Start
 Redis with persistence and noeviction. Run these commands in **separate terminals** from the
 repository root:
 
@@ -65,6 +73,14 @@ Redis, and explicit development migrations are ready. It stops only its own chil
 * `0001` creates the three legacy tables only when absent; otherwise it adopts them.
 * `0002` adds nullable spans.payload_hash and creates ingestion_requests, trace_processing,
   ingestion_traces, and outbox_events. Existing span/summary/incident rows are preserved.
+* `0003` adds durable execution counters/checkpoints, enrichment revision checkpoints, category
+  overrides, incident analysis revision, admission tables and lookup indexes. Downgrade removes
+  these additions while retaining core tables and outbox records, losing the new accounting
+  and authorization metadata. Stop every process before downgrade; prefer forward fixes and
+  backup first. New code refuses readiness on the older schema.
+* Legacy adoption in `0001` validates required columns and primary keys before changing anything.
+  Already-versioned databases do not rerun this check. It is not a complete schema-drift repair
+  tool; inspect custom legacy schemas before migration.
 * Application imports no longer run create_all. A fresh database needs `alembic upgrade head`.
 * Test migrations use disposable SQLite databases and, when explicitly configured, guarded
   PostgreSQL test schemas. They never read the application database URL as a migration target.
@@ -82,6 +98,13 @@ separate background workers (Celery and dispatcher), plus a persistent Key Value
 noeviction. The API web service does not run workers. Current Render guidance supports this
 layout: [Celery deployment](https://render.com/docs/deploy-celery),
 [Blueprint reference](https://render.com/docs/blueprint-spec).
+
+The API Blueprint uses `/ready` for health and requires privately configured `TRACESTORY_API_KEYS`.
+Keys grant access to one shared workspace; tenant isolation and per-user roles are not implemented.
+Git-based services set `autoDeployTrigger: 'off'` for a controlled migration-before-activation
+release ([Render Blueprint reference](https://render.com/docs/blueprint-spec)). Creating or
+applying a Blueprint still requires explicit release approval; this setting does not prevent
+an operator from triggering a manual deployment.
 
 The Blueprint does not automatically migrate a hosted database. Apply reviewed migrations once
 through a controlled release step with explicit MIGRATION_DATABASE_URL **after approval**, before
@@ -101,6 +124,12 @@ applying it. No push, hosted migration, or deployment is performed by this imple
 | DATABASE_URL | Required application database; PostgreSQL URLs normalized to psycopg |
 | MIGRATION_DATABASE_URL | Explicit migration target; no implicit .env fallback |
 | GROQ_API_KEY | Optional; absence immediately uses fallbacks |
+| TRACESTORY_API_KEYS | Comma-separated keys, each at least 32 bytes; required outside explicit local mode |
+| TRACESTORY_API_KEY | Singular server fallback; SDK reads this variable |
+| TRACESTORY_LOCAL_MODE | 0; explicit native loopback bypass only when no keys are configured |
+| AUTH_RATE_LIMIT_PER_MINUTE | 600, shared workspace fixed 60-second window in PostgreSQL |
+| AUTH_MAX_CONCURRENT_REQUESTS | 20, shared across API processes and rotated keys |
+| AUTH_LEASE_SECONDS | 180, crash recovery lease; must exceed request execution budgets |
 | GROQ_MODEL | groq/compound-mini |
 | GROQ_TIMEOUT_SECONDS | 5; provider retries are controlled through durable work |
 | FRONTEND_ORIGIN | http://localhost:3000; comma-separated CORS origins |
@@ -113,9 +142,11 @@ applying it. No push, hosted migration, or deployment is performed by this imple
 | MAX_BATCH_SPANS | 1000 |
 | MAX_PAYLOAD_BYTES | 2000000 |
 | MAX_ATTRIBUTE_BYTES | 16000 |
+| MAX_SPAN_DURATION_MS | 86400000 (24 hours), finite and nonnegative |
+| MAX_TRACE_DURATION_MS | 86400000000, finite summed span duration |
 | TRACE_ASSEMBLY_IDLE_SECONDS | 5; zero allowed for isolated tests |
 | TRACE_ASSEMBLY_MAX_SECONDS | 60 |
-| PROCESSING_MAX_ATTEMPTS | 5 |
+| PROCESSING_MAX_ATTEMPTS | 5 durable execution starts/failures; queue waiting never consumes this budget |
 | RETRY_MAX_SECONDS | 300, plus at most one second of jitter |
 | OUTBOX_LEASE_SECONDS | 180, clamped above task time limit |
 | OUTBOX_POLL_SECONDS | 2 |
@@ -129,7 +160,10 @@ ingestion/enrichment queues. The result backend is optional. Ensure worker concu
 database pool limits, lease duration, and Redis visibility timeout fit the actual workload.
 The dispatcher reconciles broker loss and abandoned execution; durable retry state is in SQL.
 
-`/health` remains the compatibility liveness endpoint. Monitor dispatcher/worker processes,
+`/health` remains the compatibility liveness endpoint. `/ready` checks SQL connectivity,
+Alembic head, required tables/columns and access configuration. Redis is deliberately excluded
+so broker outage does not prevent durable acceptance. This does not inspect every possible
+constraint/type/index drift or prove worker health. Monitor dispatcher/worker processes,
 oldest pending outbox age, FAILED records, processing delay, and database availability
 separately; a successful liveness response alone does not establish worker health.
 
@@ -146,8 +180,40 @@ Tests force an isolated database before application imports and disable real Gro
 For real PostgreSQL coverage, explicitly set TEST_POSTGRES_URL to a disposable database whose
 name starts with tracestory_test_, hosted on 127.0.0.1 at a port >=55000. Fixtures create and
 remove only randomly named schemas in that database. Production/remote URLs are refused.
-The worker integration test runs a real Celery worker with its in-memory test transport;
-this is not a live Redis transport or abrupt OS-worker-kill test.
+The original in-memory worker test is retained. Additional tests use real PostgreSQL, Redis,
+and Linux prefork workers, including actual child-process death and SQL lease recovery:
+
+```sh
+docker compose --env-file .env.example -p tracestory-hardening -f compose.test.yaml --profile integration run --build --rm integration
+docker compose --env-file .env.example -p tracestory-hardening -f compose.test.yaml down
+```
+
+These services use dedicated ports 55441/56381, a test-only database, Redis DB 15 and tmpfs
+PostgreSQL storage. Guards reject application/remote targets. Tests remove only their random
+schemas and clear only the disposable Redis database. Never redirect them at an existing broker.
+The process-kill injector is under tests and is not copied into the production image.
+
+## Access operation and release sequence
+
+Send `Authorization: Bearer <key>` or `X-API-Key: <key>` on every `/api` request, including
+reads, legacy ingestion, comparison and regeneration. Missing/invalid credentials return 401;
+missing/invalid server configuration returns 503; admission exhaustion returns 429 with
+Retry-After. Use TLS and restrict edge traffic; CORS is not an authentication boundary.
+
+Rotate by adding a new privately generated key alongside the old one, restarting API processes
+consistently, distributing the new key, then removing the old one and restarting again. SDK
+clients read their singular environment key at construction, so recreate them after rotation.
+The browser never embeds credentials in a build or stores them in localStorage. Do not log
+request headers at proxies. Keys grant workspace-wide access. Admission is lease-based: a
+request running beyond its lease can overlap newly admitted work. Configure upstream/request
+timeouts below AUTH_LEASE_SECONDS. These limits are not Internet-scale denial-of-service protection.
+
+Before hosted activation: verify target and backup; stop old writers and workers; apply reviewed
+migrations once; configure keys, origins, TLS and broker; start new API, worker and dispatcher;
+require `/ready`; submit an authenticated synthetic trace and verify revision, fallback/incident
+and outbox completion; check broker outage/recovery; then enable traffic. Monitor outbox age
+and execution failures. Render and live Groq behavior still need staging verification. Local
+tests do not certify production.
 
 
 To reproduce PostgreSQL integration tests with installed PostgreSQL command-line tools on

@@ -1,5 +1,8 @@
 # TraceStory implementation report
 
+Historical initial architecture report. The later [hardening report](hardening-report.md)
+supersedes its reliability, authentication, test-count and readiness statements.
+
 Implementation date: 12 December 2026. Branch: `feature/async-processing-architecture`.
 The local checkout origin was verified against Mohith-R17/tracestory. No push, merge,
 hosted deployment, production migration, or production database operation was performed.

@@ -12,7 +12,9 @@ POST /api/ingest
 
 *   **Headers**: `Content-Type: application/json`
 *   **Protocol**: HTTP/1.1 or HTTP/2
-*   **Security Scope**: No authentication or API keys are required for local development.
+*   **Authorization**: `Authorization: Bearer <key>` or `X-API-Key: <key>` is required on all
+    `/api` routes. Only explicit native loopback development mode permits a bypass. See
+    [credential configuration and rotation](deployment.md#access-operation-and-release-sequence).
 
 ---
 
@@ -60,9 +62,11 @@ Telemetry is submitted as a list of span objects wrapped in a root `"spans"` arr
 *   **`parent_id`** (String or Null, Required/Optional): The `span_id` of the parent operation that triggered this span. Set to `null` for the root span (entrypoint).
 *   **`service_name`** (String, Required): The name of the microservice executing the operation (e.g., `ledger-service`).
 *   **`operation_name`** (String, Required): The name of the specific method, query, or API path (e.g., `record_transaction`).
-*   **`duration_ms`** (Float, Required): The duration of the operation in milliseconds. Must be `>= 0`.
+*   **`duration_ms`** (Float, Required): Finite and nonnegative, at most MAX_SPAN_DURATION_MS
+    (default 24 hours). Total stored trace duration must remain finite and within MAX_TRACE_DURATION_MS.
 *   **`status`** (String, Required): The completion status. Must be one of `OK`, `ERROR`, or `UNSET` (validated case-insensitively).
-*   **`attributes`** (Object, Optional): A key-value dictionary of metadata tags. Used by AI summaries for detailed diagnostic explanations.
+*   **`attributes`** (Object, Optional): Bounded metadata tags used by deterministic analysis.
+    Raw attributes are omitted from provider prompts.
 *   **`category`** (String, Optional): An override category (e.g., `banking`, `food`, `retail`). If omitted, TraceStory automatically classifies it.
 
 ### How Parent-Child Spans & Timelines Work
@@ -168,13 +172,15 @@ except Exception as e:
 
 ## Version 2 durable asynchronous ingestion
 
-All legacy routes remain available. POST /api/ingest and POST /api/ingest/paste still finish
-processing synchronously and retain their existing success keys. Use POST /api/v2/ingest for
+All legacy routes remain available. POST /api/ingest and POST /api/ingest/paste finish
+deterministic processing/fallback synchronously and retain their existing success keys. Optional
+summary/explanation enrichment runs through the durable outbox. Use POST /api/v2/ingest for
 nonblocking acceptance; do not reinterpret legacy 200 responses as 202 responses.
 
 ```http
 POST /api/v2/ingest
 Content-Type: application/json
+Authorization: Bearer <your-private-key>
 Idempotency-Key: stable-client-generated-key
 ```
 
@@ -206,10 +212,18 @@ insights and do not require an incident record.
 
 GET /api/traces adds optional processing metadata. Summary and incident reads for managed,
 pending revisions report pending instead of executing AI in a read request. Managed summary
-regeneration retains the current summary while durably scheduling replacement work and returns
+regeneration, including legacy trace adoption, retains the current summary while durably scheduling replacement work and returns
 pending=true alongside the preserved summary key. Trace comparison remains available and
 reports pending if either selected managed trace has not finished deterministic analysis.
 
 See [architecture and recovery](async-architecture.md) and [deployment](deployment.md) for
 limits, retry budgets, migrations, and worker startup. Old trace records without processing
 metadata remain readable through the legacy fallback paths.
+
+GET /api/incidents preserves historical rows with `analysis_revision`, `stale`, `current`,
+`revision_known`, `evidence_status` and processing metadata. GET /api/traces includes
+`historical_incident` while clearing current severity when evidence belongs to an older revision.
+Do not interpret historical severity as the current result. A failed reanalysis remains visible.
+Admission limits return HTTP 429 and Retry-After; invalid credentials return 401. Without valid
+server credential configuration, protected routes return 503. `/health` and `/ready` are public
+operational endpoints; readiness requires SQL schema/access configuration, not Redis.

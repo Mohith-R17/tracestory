@@ -54,7 +54,7 @@ Import the client, initialize it with your server's host URL, and send a list of
 from tracestory_sdk import TraceStory, TraceStoryError
 
 # Initialize the client pointing to the TraceStory server
-client = TraceStory("http://localhost:8000")
+client = TraceStory("http://localhost:8000")  # reads TRACESTORY_API_KEY privately from environment
 
 # Build a list of spans representing the request timeline
 spans = [
@@ -102,14 +102,18 @@ Failure to meet these client-side validations raises standard Python `TypeError`
 
 ## Asynchronous submission and bounded polling (SDK 0.2)
 
-The original TraceStory(base_url).send_trace(spans) method remains synchronous and compatible.
-The constructor additionally accepts a positive timeout (default 15 seconds). The package now
+The original TraceStory(base_url).send_trace(spans) method remains synchronous for deterministic
+analysis/fallback and keeps its response keys. Optional enrichment runs through the outbox.
+The constructor accepts a positive timeout (default 30 seconds) and optional `api_key` third
+argument. If omitted, it reads `TRACESTORY_API_KEY` from the client's private environment and
+sends a Bearer header. Existing code needs no signature change; hosted calls must now configure
+credentials. The package now
 has pyproject.toml metadata, so the editable-install instruction above is supported.
 
 ```python
 from tracestory_sdk import TraceStory
 
-client = TraceStory("http://localhost:8000", timeout=10)
+client = TraceStory("http://localhost:8000", timeout=30)  # TRACESTORY_API_KEY from environment
 accepted = client.submit_trace(
     spans,
     idempotency_key="retain-this-key-across-network-retries",
@@ -127,6 +131,10 @@ No automatic transport retries are hidden in the SDK.
 
 wait_for_ingestion returns on COMPLETED or FAILED and raises TimeoutError when its bounded
 polling deadline is exhausted. Each polling HTTP request is limited to the remaining budget.
+urllib timeouts are socket-operation budgets, not a strict total wall-clock deadline against
+a trickling server. Very large legacy multi-trace calls can still exceed a client timeout;
+prefer asynchronous submission for those workloads. The default removes synchronous optional
+summary/explanation provider calls from the legacy wait, but is not a universal processing SLA.
 Request completion means deterministic analysis/fallback is available for the submitted
 revisions; optional Groq enrichment can continue. Use get_processing to inspect enrichment,
 source, revision, partial-trace status, and failures. The SDK never accesses PostgreSQL or Redis.

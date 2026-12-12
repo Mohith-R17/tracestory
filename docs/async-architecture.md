@@ -75,7 +75,10 @@ duration are retained. Summed span duration is not wall-clock elapsed trace time
 
 ## Worker transactions
 
-The ingestion worker locks its event and trace, reads stored spans, runs existing deterministic
+Both workers first lock their event and trace, check semantic completion and due time, and
+commit a durable execution-start counter and lease before expensive work. A duplicate delivery
+during backoff is acknowledged without running providers. The ingestion worker then locks its
+event and trace, reads stored spans, runs existing deterministic
 analysis, and commits the following together:
 
 * Refreshed incident metadata or a persisted healthy-trace performance insight.
@@ -121,8 +124,13 @@ cannot regress a completed or rescheduled event. A publish-success / database-up
 can publish twice, which is safe. Execution completion lives in PostgreSQL.
 
 The same dispatcher process periodically reconciles expired claims and delivered events
-without completion. Active execution leases are respected. Retries use bounded exponential
-backoff and jitter; exhausted work is explicitly FAILED in PostgreSQL. A fallback remains usable
+without completion. Active execution leases are respected. Publication failures are fenced
+by the original claim token. Publication and queue waiting retry indefinitely with bounded
+backoff, without consuming execution budget. `attempts` counts publication claims,
+`delivery_recoveries` counts abandoned publication/queue recovery, `execution_starts` is committed
+before processing, and `execution_failures` records failures or expired actual execution leases.
+Repeated child crashes exhaust the durable execution budget and become FAILED. Sibling events
+already covered by successful analysis are completed without changing trace state. A fallback remains usable
 if only enrichment fails. Redis loss can trigger recovery from uncompleted delivered events.
 
 After correcting a terminal failure, an operator can explicitly retry it:
@@ -152,7 +160,20 @@ span. A trace can accumulate multiple batches. Large accumulated traces are stil
 worker memory for the existing algorithm; load-test memory and processing duration before
 raising limits. HTTP acceptance still depends on PostgreSQL availability.
 
-Outbox and request history retention is not automatically pruned. Plan retention and archival
-before sustained production traffic. Authentication, tenant isolation, and edge rate limiting
-are outside this upgrade; place this existing application behind appropriate access control
-before exposing unrestricted public ingestion. No production deployment is performed here.
+Durations are finite and bounded individually and cumulatively before acceptance writes.
+Invalid pre-upgrade values are flagged/sanitized on relevant reads and rejected for analysis;
+there is no automatic repair of historical data. Category rules run on the complete stored
+trace, with explicit overrides retained. Parent validation checks existing children when a
+missing parent arrives, with sorted PostgreSQL advisory locks to serialize conflicting edges.
+
+API keys and PostgreSQL-backed shared request/concurrency limits protect every /api route.
+There is one shared workspace, with no tenant isolation or per-user roles. `/ready` gates on
+SQL/schema/access configuration, independently of the Redis broker. See deployment.md for
+credential rotation and controlled release instructions.
+
+Incident lists preserve historical evidence with analysis_revision, current_revision, stale
+and evidence_status fields; they do not label old severity as current during reanalysis. The
+frontend displays this evidence and bounds polling by request and wall-clock deadlines. Later
+revision hints restart a previously terminal query. Outbox and request history are not pruned
+automatically; plan retention, archival and edge limits before sustained production traffic.
+No production deployment is performed here.

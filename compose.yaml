@@ -37,6 +37,13 @@ services:
       CELERY_BROKER_URL: redis://redis:6379/0
       FRONTEND_ORIGIN: http://localhost:3000
       GROQ_API_KEY: ${TRACESTORY_LOCAL_GROQ_API_KEY:-}
+      TRACESTORY_API_KEYS: ${TRACESTORY_LOCAL_API_KEY:-}
+      TRACESTORY_LOCAL_MODE: '0'
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/ready', timeout=3)"]
+      interval: 5s
+      timeout: 4s
+      retries: 20
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -65,7 +72,8 @@ services:
     environment:
       REACT_APP_API_URL: http://localhost:8000/api
       HOST: 0.0.0.0
-    depends_on: [api]
+    depends_on:
+      api: {condition: service_healthy}
 volumes:
   postgres_data:
   redis_data:

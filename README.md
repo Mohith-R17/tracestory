@@ -1,5 +1,12 @@
 # TraceStory — Observability
 
+Current async architecture: [architecture](docs/async-architecture.md),
+[setup, API credentials and controlled release](docs/deployment.md), and
+[verified reliability hardening report](docs/hardening-report.md).
+All `/api` routes now require a configured workspace API key except explicit native loopback
+development mode. Use `submit_trace()` for durable asynchronous SDK acceptance; legacy
+`send_trace()` keeps deterministic processing and fallback responses.
+
 Converts unreadable distributed traces into plain-English summaries, detects incidents, and diagnoses root causes using AI.
 
 ---
